@@ -25,9 +25,10 @@ Use Bun and TypeScript. The fleet itself needs no packages. Only `typescript` an
 - Also give it `parent` and `caller` with the value of `HC_TERMINAL_ID`, when that is set. Without a parent, `hc wait --children` does not see the agent.
 - Names are unique in all of hc and have at most 32 characters. Start them with a short name of this repo: `my-app.lead`.
 - An agent is ready for its first message when `status.state` is `idle` or `done`. Then send the role text and the task with `terminal.send`.
+- Look after every message if the agent really started. Codex can take the Enter as a part of the pasted text, and then the message waits in its input line. If the state is still `idle` and `turn` did not go up after three seconds, press Enter one more time with `terminal.keys`. Never do that when a question is open: Codex can open with "Update now" as the first choice.
 - An agent can open with a question such as "Trust this folder?". Some agents show it in `status` (`state: "blocked"`), others only in `records` (an entry with `state: "blocked"`) while `status` is null. Look at both. Never send text then: the text could answer the question. Tell me to open it with `hc attach <name>`. Until prompt 4 there is no watchdog, so `start` then keeps waiting for up to five minutes and sends the text when the question is gone.
 - An agent that never reports a status gets its first message after five quiet seconds.
-- Codex needs `--no-daemon` in hc (see `hc --skill`). Its read-only flag is `--sandbox read-only`.
+- Codex needs `--no-daemon` in hc (see `hc --skill`). Add `-c check_for_update_on_startup=false`, or it can open with an update question that stops every start. Its sandbox also blocks hc, and it asks a person before it commits in a worktree. Prompt 4 handles both. Do not switch the sandbox off for that. Its read-only flag is `--sandbox read-only`. In that sandbox it cannot run `bun test` or `bun fleet`, so a read-only Codex writes its result as its last message, and the lead reads it with `hc read`.
 - On Windows in Git Bash, put the `cmd` folder of Git first in the PATH of the agent. Without it, Claude Code does not find Bash. Find the folder from `git --exec-path` (`../../../cmd`), because Git can be on any drive.
 
 ## Done when

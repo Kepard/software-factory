@@ -51,8 +51,13 @@ Start your agent in the repo. Paste a file, or say "follow prompts/1-set-up-herd
 | 3 | [Build task tracking](prompts/3-build-task-tracking.md) | Task files, a backlog and GitHub issues |
 | 4 | [Connect the agents](prompts/4-connect-the-agents.md) | Pulses, questions, reports, worktrees and a watchdog |
 | 5 | [Build the fleet view](prompts/5-build-the-fleet-view.md) | The live screen in your terminal |
-| 6 | [Build your first feature](prompts/6-build-your-first-feature.md) | Real work: spec, grill, plan, fleet |
+| 6 | [Build your first feature](prompts/6-build-your-first-feature.md) | Real work. From here you type one sentence: "I want ..." |
 | 7 | [Show the fleet](prompts/7-show-the-fleet.md) | A demo: different agents build a small app together, ask you a question and recover from a crash |
+
+## After that
+
+Say what you want: "I want people to export their data as CSV". The `fleet` skill does the rest: it writes the spec, grills you,
+plans the tasks and asks one time if it may start. Then the agents build, and you answer their questions in `bun fleet view`.
 
 ## See where it goes
 
@@ -66,7 +71,7 @@ bun example/finished-fleet/fleet view --demo
 
 ## The skills
 
-`.agents/skills/` has `spec-it`, `grill` and `plan`, plus copies of [`humanizer`](https://github.com/blader/humanizer) and
+`.agents/skills/` has `fleet`, which runs the whole workflow with `spec-it`, `grill` and `plan`, plus copies of [`humanizer`](https://github.com/blader/humanizer) and
 [`asd-ste100`](https://github.com/danyuchn/asd-ste100-skill) under their own MIT licenses.
 
 ## Good to know

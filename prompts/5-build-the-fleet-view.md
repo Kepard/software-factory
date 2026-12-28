@@ -77,7 +77,7 @@ Leave a section out when this project has no data for it.
 - When the window is small, shorten the longest section and show `+3 more`. If that is not enough, leave out whole sections, the least important first. The selected question and its options always stay visible.
 - Draw only the lines that changed. Give the terminal back in a clean state on `q`, on `Ctrl+C` and after an error.
 - When hc or GitHub worked before and stops, keep the last data, say so in red and try again.
-- `bun fleet up` opens the view at the end.
+- `bun fleet up` opens the view at the end, when it runs in a terminal of a person.
 
 ## Done when
 

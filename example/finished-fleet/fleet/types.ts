@@ -11,6 +11,9 @@ export interface Terminal {
   records?: Record<string, { kind?: string; state?: Status; msg?: string }>;
   labels?: { fleet?: string; role?: string; agent?: string; task?: string };
   parent?: string | null;
+  cwd?: string;
+  /** How many turns the agent finished. */
+  turn?: number;
   reason?: string;
   exit_code?: number | null;
   created_ms?: number;

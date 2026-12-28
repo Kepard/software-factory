@@ -1,4 +1,4 @@
-Run a demo that shows what my fleet can do. It takes a small project, several different agents and me in front of the view.
+Use the fleet skill to run a demo that shows what my fleet can do. It takes a small project, several different agents and me in front of the view.
 
 ## The project
 
@@ -9,7 +9,7 @@ Keep it small. The show is the fleet, not the app.
 
 1. Make the branch `demo-lunch`.
 2. Find the agents that work on this computer and spread them over the roles in `fleet.config.json` and over the tasks, with a line `Agent: <name>` in the task: at least two different ones when I have them, for example one for T002 and another for T003, and a reviewer that is not the builder. Show me the plan. With only one agent, use it for all roles and say so.
-3. Follow the skill `spec-it` and write a spec of at most eight requirements. Grill me with three questions only. This limit wins over the skill.
+3. Write a spec of at most eight requirements and grill me with three questions only. These limits win over the skills.
 4. Write `tasks.md` with these tasks. Use the next free IDs in place of T001 to T006:
 
 ```markdown
@@ -27,7 +27,7 @@ Keep it small. The show is the fleet, not the app.
    - T003: ask which title the page gets, with two options, without `--only-user`. The lead answers this one itself.
    - T004: write the places in four groups of ten, check each group for doubles, and send a pulse after each one. So there is time to stop this agent.
    - T005: the reviewer is a different agent than the builder.
-6. Commit. Then give me the command `bun fleet up specs/<name>` for my own terminal. Do not run it yourself.
+6. After my yes, commit and start the fleet. I open `bun fleet view` in my own terminal.
 
 ## Guide me
 

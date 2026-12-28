@@ -20,7 +20,7 @@ Make sure that we decide:
 - Which sections of the view I need, and which data does not exist here.
 - How many builders run at the same time.
 
-5. Write `AGENTS.md` for this project: what we build, the commands that check it, what an agent must never do, and the steps spec, grill, plan, build. Use the skill `asd-ste100`. Let `CLAUDE.md` and `GEMINI.md` only point to it with `@AGENTS.md`.
+5. Write `AGENTS.md` for this project: what we build, the commands that check it, what an agent must never do, and this rule: "When the user asks for a feature that needs more than one task, use the skill `fleet`. The user does not have to name it or its steps." Use the skill `asd-ste100`. Let `CLAUDE.md` and `GEMINI.md` only point to it with `@AGENTS.md`.
 
 ## Done when
 

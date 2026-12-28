@@ -8,10 +8,11 @@ import { readConfig, readRole } from './config.ts';
 import { demoModel } from './demo.ts';
 import { addWorktree, baseRef, git, mainCheckout, run, succeeds, worktreeFolder } from './git.ts';
 import { openHc, sendText, stateOf } from './hc.ts';
+import { deliverMessage, writeOutbox, type AgentMessage } from './messages.ts';
 import { renderFrame } from './render.ts';
 import { setup } from './setup.ts';
 import { buildModel } from './state.ts';
-import { addQuestion, answerQuestion, deliverAnswer, deliverFirstMessage, fleetName, setPulse, updateStore } from './store.ts';
+import { answerQuestion, deliverAnswer, deliverFirstMessage, fleetName, updateStore } from './store.ts';
 import { readTasks } from './tasks.ts';
 import { track } from './track.ts';
 import { parseClaude } from './usage.ts';
@@ -35,6 +36,7 @@ For the lead
   answer Q1 1               answer a simple question by rule. The user sees it and can change it
   start <role> ["text"] [--task T002] [--agent codex]
                             start an agent. A task gets its own worktree
+  send t002 "text"          send a message to an agent, and make sure that it arrives
   finish T002               after the merge: tick the task, close its issue, end its agents
 
 For every agent
@@ -68,7 +70,8 @@ async function start(hc: Hc, { checkout, fleet, config, caller }: Context, [role
   const { command, instructions, agent: kind } = readRole(checkout, config, role, agent);
   const cwd = task ? addWorktree(checkout, task) : checkout;
   const name = `${fleet}.${!task ? role : role === 'builder' ? task.toLowerCase() : `${task.toLowerCase()}-${role}`}`;
-  const instruction = text ?? (task && `Your task is ${task} in specs/${found.spec}/tasks.md`);
+  const branch = git(checkout, 'branch', '--show-current');
+  const instruction = [task && `Your task is ${task} in specs/${found.spec}/tasks.md. The feature branch is ${branch}.`, role === 'reviewer' && `See the change with: git diff ${branch}...${task}`, text].filter(Boolean).join('\n');
   // A new start replaces the old one, so that it does not stay in the view as crashed.
   const { terminals: all } = await hc.call('terminal.list', { all: true });
   for (const old of all.filter((item: Terminal) => item.name === name && item.state === 'finished' && sameFleet(item, fleet))) await hc.call('terminal.rm', { terminal: old.address });
@@ -153,10 +156,9 @@ async function down(hc: Hc, { fleet, caller }: Context) {
 }
 
 /** The name of the agent that runs this command. */
-async function self(hc: Hc, caller: string | null) {
+async function self(hc: Hc, caller: string | null): Promise<Terminal> {
   if (!caller) throw new Error('Only an agent in hc can use this command');
-  const terminal = await hc.call('terminal.get', { terminal: caller });
-  return { name: terminal.name ?? terminal.address, address: terminal.address };
+  return hc.call('terminal.get', { terminal: caller });
 }
 
 async function view(context: Context, { demo, once }: { demo?: boolean; once?: boolean }) {
@@ -176,6 +178,13 @@ async function view(context: Context, { demo, once }: { demo?: boolean; once?: b
   watcher.stop();
   print(last);
   process.exit(0);
+}
+
+function agentMessage(command: 'pulse' | 'ask' | 'report', rest: string[], values: any): AgentMessage {
+  if (command === 'report') return { kind: 'report', text: rest.join(' ') };
+  if (command === 'ask') return { kind: 'ask', question: rest[0], why: values.why, options: values.option ?? [], onlyUser: values['only-user'] };
+  if (rest.length !== 2) throw new Error('Use: pulse <step> "text" [--progress 40]');
+  return { kind: 'pulse', step: rest[0], text: rest[1], progress: values.progress === undefined ? undefined : Number(values.progress) };
 }
 
 async function main() {
@@ -214,28 +223,28 @@ async function main() {
     else if (command === 'start') await start(hc, context, rest, values);
     else if (command === 'down') await down(hc, context);
     else if (command === 'finish') await finish(hc, context, rest);
-    else if (command === 'pulse') {
-      if (rest.length !== 2) throw new Error('Use: pulse <step> "text" [--progress 40]');
-      const { name } = await self(hc, caller);
-      const progress = values.progress === undefined ? undefined : Number(values.progress);
-      await updateStore(hc, fleet, (store) => setPulse(store, name, { step: rest[0], text: rest[1], progress }));
-    } else if (command === 'ask') {
-      const { name, address } = await self(hc, caller);
-      const id = await updateStore(hc, fleet, (store) => addQuestion(store, { from: name, terminal: address, question: rest[0], why: values.why, options: values.option ?? [], onlyUser: values['only-user'] }));
-      console.log(`${id} is asked. End your turn now. The answer comes as a message.`);
+    else if (command === 'pulse' || command === 'ask' || command === 'report') {
+      const message = agentMessage(command, rest, values);
+      try {
+        const answer = await deliverMessage(hc, fleet, await self(hc, caller), message);
+        if (answer) console.log(answer);
+      } catch (error) {
+        // The sandbox of the agent can block hc. The watchdog takes the message from the worktree.
+        if (!hc.lost || !caller) throw error;
+        writeOutbox(git(process.cwd(), 'rev-parse', '--show-toplevel'), caller, message);
+        console.log(`The watchdog delivers this ${command} in some seconds.${command === 'ask' ? ' End your turn now. The answer comes as a message.' : ''}`);
+      }
     } else if (command === 'claude-status') {
       // Claude Code calls this as its status line and gives the usage of the plan.
       const input = JSON.parse(readFileSync(0, 'utf8'));
       const windows = parseClaude(input);
       if (windows) await updateStore(hc, fleet, (store) => { store.usage.claude = { windows, at: Date.now() }; });
       console.log([input.model?.display_name, ...(windows ?? []).map(({ name, used }) => `${name} ${Math.round(used)}%`)].filter(Boolean).join(' · '));
-    } else if (command === 'report') {
-      const { name } = await self(hc, caller);
+    } else if (command === 'send') {
       const { terminals } = await hc.call('terminal.list');
-      const lead = terminals.find((item) => item.state === 'live' && sameFleet(item, fleet) && item.labels.role === 'lead');
-      if (!lead) throw new Error('No lead is running. Write your report as your last message');
-      if (!rest[0]) throw new Error('Write the report: report "text"');
-      await sendText(hc, lead.address, `Report from ${name}: ${rest.join(' ')}`);
+      const agent = terminals.find((item: Terminal) => item.state === 'live' && sameFleet(item, fleet) && [item.address, item.name, item.name?.replace(`${fleet}.`, '')].includes(rest[0]));
+      if (!agent || !rest[1]) throw new Error('Use: send <agent> "text", for example: send t002 "Fix the failing test"');
+      await sendText(hc, agent.address, rest.slice(1).join(' '));
       console.log('sent');
     } else if (command === 'answer') {
       const terminal = caller && await hc.call('terminal.get', { terminal: caller }).catch(() => null);

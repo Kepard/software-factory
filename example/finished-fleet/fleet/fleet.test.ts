@@ -1,16 +1,19 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentFor, parseRole } from './config.ts';
 import { demoModel } from './demo.ts';
 import { toPr } from './github.ts';
 import { applyMessage, isReady, sendText } from './hc.ts';
+import { deliverOutboxes, writeOutbox } from './messages.ts';
 import { cells, cut, itemsOf, renderFrame, sparkline } from './render.ts';
 import { nextRun } from './cron.ts';
 import { parseClaude, parseCodex } from './usage.ts';
 import { buildModel, incidents } from './state.ts';
-import { addQuestion, answerQuestion, clean, fleetName, setPulse, updateStore } from './store.ts';
+import { addQuestion, answerQuestion, clean, deliverFirstMessage, fleetName, setPulse, updateStore } from './store.ts';
 import { parseTasks } from './tasks.ts';
 import { pressKey } from './view.ts';
 import { dueIncidents } from './watchdog.ts';
@@ -174,6 +177,39 @@ test('an open question never gets text, also when it is only a record', async ()
   await assert.rejects(sendText(hc, 't1', 'hello'), /waits for your answer/);
   assert.equal(sent.length, 0);
   assert.equal(healthOf(terminal('t1', 'builder', null, { more: { records: trust.records } })), 'blocked');
+});
+
+test('a first message without its Enter is sent again', async () => {
+  const keys: string[] = [];
+  const agent = () => ({ ...terminal('t1', 'reviewer', keys.length ? 'working' : 'idle'), turn: 0 });
+  const hc = fakeHc(async (method, params: any) => {
+    if (method === 'terminal.keys') keys.push(...params.keys);
+    return method === 'doc.get' ? { value: null, version: 0 } : agent();
+  });
+  assert.equal(await deliverFirstMessage(hc, 'x', 't1', { text: 'Review T001', quiet: false }), true);
+  assert.deepEqual(keys, ['enter']);
+}, 10_000);
+
+test('a sandboxed agent sends through its worktree, and only as itself', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'fleet-'));
+  let store: any = null;
+  const said: string[] = [];
+  const agent = { ...terminal('t1', 'x.t002', 'working'), cwd: folder, labels: { fleet: 'x', role: 'builder' } };
+  const hc = fakeHc(async (method, params: any) => {
+    if (method === 'terminal.list') return { terminals: [agent] };
+    if (method === 'doc.set') store = params.value;
+    return { value: store, version: 0 };
+  });
+  assert.throws(() => writeOutbox(folder, 't1', { kind: 'ask', question: 'Which?', options: ['One'] }), /2 to 4 options/);
+  writeOutbox(folder, 't1', { kind: 'ask', question: 'Which?', options: ['One', 'Two'] }, 1);
+  writeOutbox(folder, 't9', { kind: 'pulse', step: 'build', text: 'I am another agent' }, 2);
+  writeOutbox(folder, 't1', { kind: 'report', text: 'done' }, 3);
+  await deliverOutboxes(hc, 'x', (text) => said.push(text));
+  assert.equal(store.questions[0].terminal, 't1');
+  assert.deepEqual(store.pulses, {});
+  // No lead runs, so the report waits.
+  assert.deepEqual(readdirSync(join(folder, '.fleet', 'outbox')).map((name) => name.split('-')[0]), ['3']);
+  rmSync(folder, { recursive: true });
 });
 
 test('view: fits every size, and the selected question stays visible', () => {

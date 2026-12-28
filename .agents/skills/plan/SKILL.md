@@ -21,6 +21,4 @@ description: Split a grilled spec into tasks that several agents can build at th
 6. Below the list, write a section per task: `Files`, `Do` with the FR numbers, and `Check` with one command.
 7. Check that each FR is in at least one task. Continue the task numbers from the last spec: an ID is unique in the repo.
 8. If `bun fleet track` exists, run `bun fleet track specs/<name>`. It checks the file and shows the issues. It creates nothing.
-9. Show the user the result. After a yes, commit the spec and the tasks. If the user uses GitHub, run the command again with `--create`.
-
-The next step is `bun fleet up specs/<name>`. The user runs it in their own terminal.
+9. Show the user the result and ask one question: "Shall I start the fleet?" After a yes, commit the spec and the tasks. If this project uses GitHub issues, run the command again with `--create`. Then run `bun fleet up specs/<name>`, and tell the user to open `bun fleet view`.

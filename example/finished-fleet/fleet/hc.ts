@@ -70,6 +70,17 @@ export async function sendText(hc: Hc, address: string, text: string) {
   if (terminal.state !== 'live') throw new Error(`${terminal.name ?? address} does not run any more`);
   if (stateOf(terminal) === 'blocked') throw new Error(`${terminal.name ?? address} waits for your answer in its terminal`);
   await hc.call('terminal.send', { terminal: address, text });
+  if (['idle', 'done'].includes(stateOf(terminal) ?? '')) await makeSureItStarted(hc, address, terminal.turn ?? 0);
+}
+
+/** Codex can take the Enter as a part of the pasted text. Then the message waits in its input line and nobody notices. */
+async function makeSureItStarted(hc: Hc, address: string, turn: number) {
+  for (let look = 1; look <= 16; look += 1) {
+    await new Promise((done) => setTimeout(done, 500));
+    const terminal: Terminal = await hc.call('terminal.get', { terminal: address });
+    if (terminal.state !== 'live' || !['idle', 'done'].includes(stateOf(terminal) ?? '') || (terminal.turn ?? 0) > turn) return;
+    if (look % 6 === 0) await hc.call('terminal.keys', { terminal: address, keys: ['enter'] });
+  }
 }
 
 /** Applies one message to the map of terminals. Returns 'terminals', the name of a changed document, or null. */

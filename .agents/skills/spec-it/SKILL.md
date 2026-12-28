@@ -15,4 +15,4 @@ Write no code. A spec says what and why. The plan says how.
 6. Write `[OPEN]` and the question where the user did not decide. Do not guess.
 7. Remove each requirement that the user did not ask for.
 
-Keep it on one page. Show the user the spec and the open questions. The next step is the `grill` skill.
+Keep it on one page. Show the user the spec and the open questions. Then continue with the `grill` skill. Do not wait to be asked.

@@ -1,5 +1,6 @@
 // Runs in hc without a person. It tells the lead about agents that need it, and delivers answers again.
 import { openHc, sendText } from './hc.ts';
+import { deliverOutboxes } from './messages.ts';
 import { incidents, type Incident } from './state.ts';
 import { deliverAnswer, deliverFirstMessage } from './store.ts';
 import { watchFleet } from './watch.ts';
@@ -24,6 +25,7 @@ export function runWatchdog({ checkout, fleet, waitMs = 60_000, everyMs = 5000 }
     const model = watch.model();
     if (model.known && !model.hcProblem) {
       if (hc.lost) hc = openHc();
+      await deliverOutboxes(hc, fleet, say).catch((error) => say(error.message));
       for (const question of model.answered.filter((item) => !item.delivered && Date.now() - item.answeredAt > 15_000)) {
         await deliverAnswer(hc, fleet, question).then(() => say(`delivered ${question.id}`), (error) => say(`${question.id}: ${error.message}`));
       }

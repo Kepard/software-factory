@@ -35,4 +35,4 @@ Write each answer into the spec immediately:
 ## Close
 
 Show the decisions in a table. Name the requirements that changed and what is still open.
-If something open blocks the build, say so. Otherwise the next step is the `plan` skill.
+If something open blocks the build, say so. Otherwise continue with the `plan` skill. Do not wait to be asked.
