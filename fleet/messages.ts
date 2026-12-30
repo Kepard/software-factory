@@ -53,7 +53,18 @@ export function message(raw: Message): Message {
 }
 
 export function enqueue(s: State, to: string, text: string, id = String(crypto.randomUUID())) {
-  if (!s.queue.some((x) => x.id === id)) s.queue.push({ id, to, text });
+  if (s.queue.some((x) => x.id === id)) return;
+  // A decision can unblock a builder. Skip unsent reports, never a launch or a delivery in doubt.
+  let index = s.queue.length;
+  if (id.startsWith("ask:") || id.startsWith("answer:")) {
+    for (let i = s.queue.length - 1; i >= 0; i--) {
+      const item = s.queue[i]!;
+      if (item.claimed || item.uncertain) break;
+      if (item.id.startsWith("report:")) index = i;
+      else if (!item.id.startsWith("alert:")) break;
+    }
+  }
+  s.queue.splice(index, 0, { id, to, text });
 }
 export function record(s: State, actor: Worker, raw: Message, id: string) {
   if (s.processed.includes(id)) return "Already recorded";
@@ -85,7 +96,7 @@ export function record(s: State, actor: Worker, raw: Message, id: string) {
         s,
         "lead",
         key +
-          " from " +
+          " (routine choice for the lead) from " +
           from +
           ": " +
           m.text +
@@ -100,12 +111,20 @@ export function record(s: State, actor: Worker, raw: Message, id: string) {
   }
   if (actor.labels.role === "reviewer" && job?.reviewer === addr) job.review = m.text;
   if (actor.labels.role === "builder" && job?.builder === addr) job.report = m.text;
-  if (actor.labels.role !== "lead") enqueue(s, "lead", "Report from " + from + ": " + m.text);
+  if (actor.labels.role !== "lead") enqueue(s, "lead", "Report from " + from + ": " + m.text, "report:" + id);
   event(s, from + " reported: " + m.text);
   return "Report saved";
 }
 
-export function answer(s: State, actor: Worker | undefined, id: string, value: string) {
+export function decide(s: State, actor: Worker | undefined, id: string, option: string, reason: string) {
+  if (actor?.labels.role !== "lead") throw Error("Run decide from the fleet lead terminal.");
+  if (!/^[1-4]$/.test(option)) throw Error("Select a numbered option.");
+  const why = required(reason, 500);
+  answer(s, actor, id, option, why);
+  event(s, id + " lead decision " + option + " · " + why);
+}
+
+export function answer(s: State, actor: Worker | undefined, id: string, value: string, reason?: string) {
   authorize(actor);
   const q = s.questions.find((x) => x.id === id);
   if (!q) throw Error("Unknown question.");
@@ -117,7 +136,7 @@ export function answer(s: State, actor: Worker | undefined, id: string, value: s
   if (pending?.claimed || pending?.uncertain)
     throw Error("Check the previous delivery before changing this answer.");
   s.queue = s.queue.filter((x) => x.id !== "answer:" + id && x.id !== "ask:" + id);
-  q.answer = { text, by: actor ? "rule" : "user", at: Date.now() };
+  q.answer = { text, by: actor ? "rule" : "user", at: Date.now(), ...(reason && { reason }) };
   enqueue(s, q.address, id + " answer by " + q.answer.by + ": " + text, "answer:" + id);
   event(s, id + " answered by " + q.answer.by);
 }

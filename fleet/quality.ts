@@ -81,13 +81,13 @@ async function scope(p: Project, s: State, id: string) {
     task.after?.some((k) => !byId.get(k)?.closed || byId.get(k)?.canceled)
   )
     throw Error("Task scope or dependencies changed.");
-  return { issue, agent: task.agent, task };
+  return { issue, task };
 }
 
 export async function review(p: Project, id: string, override?: string) {
   const store = new Store(p.fleet),
     { state } = await store.read();
-  const { issue, agent, task } = await scope(p, state, id);
+  const { issue, task } = await scope(p, state, id);
   const { cwd, head, base, target, source } = revisions(p, state, id);
   const old = state.jobs[id];
   if (old?.reviewer && (await workers(p)).some((t) => t.address === old.reviewer)) {
@@ -117,7 +117,8 @@ export async function review(p: Project, id: string, override?: string) {
       nonce +
       ". Otherwise end with REJECT and findings. Task data: " +
       JSON.stringify(task ?? issue),
-    override ?? agent,
+    // The issue selects the builder. The reviewer has its own read-only adapter.
+    override,
     (s, address) => {
       const job = (s.jobs[id] ??= {
         id,

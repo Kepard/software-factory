@@ -17,6 +17,64 @@ bun run --cwd fleet check
 bun test herdr
 ```
 
+## Run a feature
+
+Open the project in Herdr and start your agent there. Give it the path to the
+[fleet skill](.agents/skills/fleet/SKILL.md) if the factory lives in a separate checkout.
+For example, with both checkouts in the same parent folder, you can say
+
+> Use ../software-factory/.agents/skills/fleet/SKILL.md for this repo.
+> I want users to export their filtered orders to CSV. Review my spec if one exists.
+> Show me the proposed GitHub issues and tests before starting the build.
+
+The agent checks the spec with a critic, asks about unresolved requirements and previews
+the plan. Check the repository name, the scope and the tests before approving publication
+and the build. The lead can then assign independent tasks in parallel.
+
+### Connect a project once
+
+Run these checks in the project. Set `factory` to the absolute path of this checkout.
+
+```sh
+factory="$HOME/dev/software-factory"
+git remote get-url origin
+git status --short --branch
+git show main:fleet.quality.json
+bun "$factory/fleet/cli.ts" backlog
+```
+
+Confirm that `origin` belongs to the project and that GitHub Issues is enabled.
+Use a clean checkout with a local `main` branch. Add `.fleet/` to the project's
+`.gitignore` to keep drafts and queued messages private.
+
+If the policy is missing, ask the agent to map the project's existing test and build
+commands to `fleet.quality.json`. Review it before adding it to the project's local
+`main`. The [policy reader](fleet/quality.ts) requires a `baseline` object with
+`unit`, `integration`, `e2e`, `regression`, `types`, `lint`, `security` and `build`.
+Each entry is an argument array such as `["bun", "test"]`. For an approved exclusion,
+use a specific reason such as `"N/A: no browser interface"`. Put additional command
+arrays in `extra`, or use `[]`. Run each command locally first.
+
+### Follow a build
+
+Open **Factory** with **Ctrl+Alt+F**. The lead handles routine technical choices.
+You can change a lead decision in **Questions**. Only you can approve changes to
+requirements, major architecture, privacy, security, costs, destructive actions or deployment.
+If a terminal shows a permission dialog, inspect it in Herdr. The factory waits for you.
+
+Use these commands from the same project checkout in a terminal outside its fleet.
+
+| Command | When to use it |
+|---|---|
+| `bun "$factory/fleet/cli.ts" view --once` | Check progress, questions, queued messages and review status. |
+| `bun "$factory/fleet/cli.ts" down` | Stop this clone's agents and watchdog. Branches, issues and worktrees remain. |
+| `bun "$factory/fleet/cli.ts" up specs/002-export` | Restart the lead and watchdog on the original feature branch with the approved spec folder. Replace the example name. |
+
+After a restart, the lead checks the existing worktrees before restarting unfinished tasks.
+Each task needs independent review and passing checks on its current revision. The lead
+repeats these checks for the combined feature before updating local `main`.
+The workflow leaves pushes, pull requests and deployments separate.
+
 ## Task tracking
 
 Run the commands from the owning project's checkout. When working in another repo, replace
@@ -37,12 +95,15 @@ is the only source of task status. Once published, update the issues directly.
 
 The tracker skips assigned tasks and tasks labelled `fleet:active`. Set the issue's `Held` field
 to pause a task. Closed dependencies marked as unplanned do not count as completed.
-Step 4 will call `rememberBase` before it creates each worktree. Without the saved start,
+The scheduler calls `rememberBase` before it creates each worktree. Without the saved start,
 `finish` refuses to close an issue. A squash merge does not preserve the required ancestry.
+Keep ordinary GitHub issues and pull requests in their owning project. Only issues with the
+`fleet` label and structured task data enter the scheduler. The tracker links the tasks.
+Check the combined merge before closing the tracker. Leave paused or rejected work open.
 
 ## The prompts
 
-Start your agent in the repo. Paste a file, or say "follow prompts/1-set-up-herdr-core.md". Go on when its checks pass.
+These are the original setup instructions. Once the factory is installed, use the feature workflow above.
 
 | # | Prompt | What your agent builds |
 |---|---|---|
@@ -62,7 +123,7 @@ Start your agent in the repo. Paste a file, or say "follow prompts/1-set-up-herd
 ## Good to know
 
 - hc is not a sandbox. An agent can do what your account can do.
-- Each agent uses your own plan or API credit. The planned scheduler will choose concurrency from capacity and task dependencies.
+- Each agent uses your own plan or API credit. The lead chooses concurrency based on capacity and task dependencies.
 - herdr-core is a preview (0.x), so its commands can change.
 
 ## License

@@ -38,7 +38,8 @@ Coordinate work from the feature checkout. Leave implementation to the builders.
    Each builder gets a worktree and a task branch. An explicit `--agent` overrides the issue and role defaults.
 3. Run `bun fleet pulse wait "Builders are testing" --progress 40`. Wait with `hc wait --children any`.
    Reassess ready tasks after messages and changes in capacity. Check the screen with `hc read <address>` if needed.
-4. Answer routine technical questions with `bun fleet answer Q1 2` or a quoted explanation. Record decisions and their reasons.
+4. Check the question owner with `bun fleet view --once`. Use `bun fleet decide Q1 2 --why "Reason"` for routine technical choices.
+   Check the current revision before you act on a queued report. Use pulses for progress and one final report for each task.
    Leave user-only questions open. Reserve requirements, major architecture, privacy, security, costs, destructive actions and deployments for the user.
 5. Check the builder's changes and test coverage against the approved spec. Confirm the task check in its worktree.
    Require a clean commit that includes the latest feature tip. Use `bun fleet send t001 "Include the latest feature changes and retest."` if necessary.

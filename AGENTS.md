@@ -38,14 +38,16 @@ When the user asks for a feature that needs more than one task, use the skill `f
 
 Run commands in the assigned checkout. Use the absolute factory CLI path from the launch message in other projects.
 
-- Report progress with `bun fleet pulse test "Running regression tests" --progress 60`.
+- Builders and leads report progress with `bun fleet pulse test "Running regression tests" --progress 60`.
+  Reviewers and critics give their results in the terminal. They do not request write access.
 - Ask with `bun fleet ask "Which format?" --why "The spec has two formats" --option "JSON" --option "CSV" --only-user`.
   Give two to four options. Put the recommendation first. Omit `--only-user` for routine engineering questions.
   End the turn after asking. Wait for the answer.
-- Run `bun fleet report "Result, files, checks and open questions"`. Read-only reviewers can give their verdict in the terminal.
+- Send one final report with `bun fleet report "Revision, files, checks and open questions"`.
 - If hc is unavailable, the CLI queues pulses, questions and reports in the worktree. Never queue answers in files.
-- Inspect the fleet with `bun fleet view --once`. Only the user or lead can run `bun fleet answer Q1 2`.
-  The user can override a lead decision. Only the user can answer a reserved question.
+- Inspect the fleet with `bun fleet view --once`. The lead uses `bun fleet decide Q1 2 --why "Reason"` for routine choices.
+  The user can answer or override a decision in Herdr or with `bun fleet answer Q1 2`.
+  Only the user can answer a reserved question.
 - The lead uses `bun fleet send t001 "Request"` to contact a builder. Never bypass a blocked terminal.
 - Follow the fleet skill for `up`, `start`, `check`, `merge`, `finish` and `down`. Never use these to bypass setup approval.
 

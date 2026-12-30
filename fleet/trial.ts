@@ -72,6 +72,7 @@ const issue = {
     files: ["result"],
     do: "Write result",
     check: "Check result",
+    agent: "builderonly",
   }),
 };
 
@@ -130,7 +131,10 @@ try {
     JSON.stringify({
       stalledMinutes: 15,
       roles: { lead: "fake", builder: "fake", reviewer: "fake", critic: "fake" },
-      agents: { fake: { executable: "python3", start: line, readOnly: line } },
+      agents: {
+        fake: { executable: "python3", start: line, readOnly: line },
+        builderonly: { executable: "python3", start: line },
+      },
     }),
   );
   const failing = join(tmp, "fail"),
@@ -170,6 +174,7 @@ try {
   leadRun("start", "builder", "--task", "T001");
   const builder = agent("t001"),
     cwd = builder.cwd;
+  assert.equal(builder.labels.agent, "builderonly");
   assert.notEqual(cwd, app);
   await waitFor(() => read(builder.address).includes("RECEIVED"), "builder");
   assert.equal(builder.notify, false);
@@ -181,7 +186,9 @@ try {
     act("ask", "Which result?", "--why", "Choose format", "--option", "plain", "--option", "json"),
     "Q1",
   );
-  leadRun("answer", "Q1", "2");
+  assert.match(fleet("view", "--once"), /routine choice for the lead/);
+  assert.match(reject("decide", "Q1", "2", "--why", "Test"), /lead terminal/);
+  leadRun("decide", "Q1", "2", "--why", "The reader expects JSON");
   await waitFor(() => read(builder.address).includes("ANSWER RECEIVED"), "answer");
   writeFileSync(join(cwd, "result"), "{}");
   git(cwd, "add", "result");
@@ -192,6 +199,7 @@ try {
   async function review(id: string) {
     leadRun("start", "reviewer", ...(id === "feature" ? ["--feature"] : ["--task", id]));
     const reviewer = agent(id.toLowerCase() + "-reviewer");
+    assert.equal(reviewer.labels.agent, "fake");
     await waitFor(
       () =>
         hc("get", reviewer.address).status?.state === "done" &&

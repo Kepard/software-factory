@@ -18,6 +18,7 @@ export function ready(tasks: Task[], s: State) {
     .filter(
       ({ rank, task: t }) =>
         rank === 0 &&
+        !s.jobs[t.id]?.end &&
         (!s.spec || s.spec === t.spec) &&
         !active.some(
           (j) =>

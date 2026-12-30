@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { instructions, isRole, roles } from "./config";
 import { launch, loadConfig, stop } from "./adapters";
 import { rpc } from "./hc";
-import { answer, enqueue, flush, post } from "./messages";
+import { answer, decide, enqueue, flush, post } from "./messages";
 import { check, merge, review } from "./quality";
 import { build, complete, ready, up } from "./scheduler";
 import { authorize, clean, identity, nameOf, project, Store, workers, type Project } from "./state";
@@ -83,7 +83,7 @@ async function view(p: Project) {
     console.log(
       q.id,
       q.from,
-      q.onlyUser ? "user only" : "",
+      q.onlyUser ? "user only" : "routine choice for the lead",
       q.text,
       q.why,
       q.options.map((x, i) => i + 1 + ". " + x).join(" | "),
@@ -154,6 +154,11 @@ async function run(args: string[]) {
     return view(p);
   }
   if (action === "down") return "Stopped " + (await stop(p)).join(", ");
+  if (action === "decide" && first && second && args[3] === "--why" && args.length === 5) {
+    await store.update((s) => decide(s, actor, first, second, args[4]!));
+    await flush(store, await workers(p));
+    return "Recorded lead decision " + first;
+  }
   if (action === "answer" && first && second) {
     await store.update((s) => answer(s, actor, first, args.slice(2).join(" ")));
     await flush(store, await workers(p));
@@ -191,7 +196,7 @@ async function run(args: string[]) {
   if (action === "merge" && first) return merge(p, first);
   if (action === "finish" && first) return complete(p, first);
   throw Error(
-    "Use setup, track, backlog, up, start, view, pulse, ask, answer, report, send, check, merge, finish, watchdog or down.",
+    "Use setup, track, backlog, up, start, view, pulse, ask, decide, answer, report, send, check, merge, finish, watchdog or down.",
   );
 }
 

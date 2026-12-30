@@ -30,7 +30,7 @@ export type Question = {
   options: string[];
   onlyUser: boolean;
   at: number;
-  answer?: { text: string; by: "rule" | "user"; at: number };
+  answer?: { text: string; by: "rule" | "user"; at: number; reason?: string };
 };
 export type Job = {
   id: string;

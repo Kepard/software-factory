@@ -1,6 +1,21 @@
 import { expect, test } from "bun:test";
-import { adapter, loadConfig } from "./adapters";
+import { adapter, cli, launchPrompt, loadConfig } from "./adapters";
 import { parseIssues, taskBody } from "./tasks";
+
+test("read-only agents report in the terminal without a factory write request", async () => {
+  for (const role of ["critic", "reviewer", "builder", "lead"] as const) {
+    const text = await launchPrompt(role, "Check the form.");
+    expect(text.endsWith("Check the form.")).toBe(true);
+    if (role === "critic" || role === "reviewer") {
+      expect(text).toContain("read-only sandbox");
+      expect(text).not.toContain(cli);
+      expect(text).not.toContain("pulse");
+    } else {
+      expect(text).toContain(cli);
+      expect(text).toContain("pulse");
+    }
+  }
+});
 
 test("override harness without weakening read-only roles", async () => {
   const c = await loadConfig();

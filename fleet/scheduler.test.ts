@@ -75,4 +75,9 @@ test("four independent tasks plus a fifth in another project, with overlap and d
   }
   expect(ready(tasks, a)).toHaveLength(0);
   expect(ready([tasks[0]!], b)).toHaveLength(1);
+  // The watchdog may still have the open issue cached after finish.
+  a.jobs.T001!.end = now;
+  expect(ready([tasks[0]!], a)).toHaveLength(0);
+  observe(a, [], [tasks[0]!], now);
+  expect(a.alerts).not.toContain("ready:T001");
 });
