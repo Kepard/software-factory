@@ -1,44 +1,44 @@
-# Software factory starter
+# Home software factory
 
-Step-by-step prompts that make your coding agent build you a fleet: task tracking, agents that talk to each other, and a live view
-in your terminal that shows who does what and who needs you. You paste them one by one. Your agent writes the code in your repo,
-fitted to your project, so you own it and can change it.
-
-It works with Claude Code, Codex, Muse Code and other terminal agents, on Windows, macOS and Linux.
-
-```text
- ─ ⚓ FLEET ─────────────────── 2 active · 2 need you · 1 of 8 tasks done
- ◆ 002-rate-limit · Limit requests per API key · 1/8 tasks
- └ ⠋ lead       claude  rate-limit  #12 • CI 5/7  wait 2m
-   ? t003       claude  T003        ███░░░░░ 40%  asks you 4m
-   ⠋ t002       codex   T002        #14 • CI 4/7  █████░░░ 60%  test 6m
-
- ─ BACKLOG ───────────────────────────────── 1 ready · 1 waiting · 1 held
- ready   T005 Show the limit in the docs
- waiting T006 Load test · waits for T002, T004
-
- ─ QUESTIONS Tab ───────────────────────────────── 1 open · 2 answered
- ◇ Q2 · t003 · What happens when the counter store is down?
-```
+This checkout runs coding agents through herdr-core. The [Factory panel](herdr/README.md)
+adds resource usage, GitHub results, schedules and recent commits to Herdr. The [project spec](specs/001-fleet/spec.md)
+records the decisions that override the original starter prompts.
 
 ## Before you start
 
-You need Git, [Bun](https://bun.sh) 1.3 or newer, a coding agent, and
-[herdr-core](https://github.com/herdrdev/herdr-core), the program that keeps the agents running. Its command is `hc`.
-The [GitHub CLI](https://cli.github.com) is optional. With it, tasks become issues and the view shows pull requests.
+Install Git, [Bun](https://bun.sh) 1.3 or newer, [herdr-core](https://github.com/herdrdev/herdr-core),
+the [GitHub CLI](https://cli.github.com) and the configured coding agents. Sign in to GitHub with `gh auth login`.
+Check that `origin` points to the GitHub project that owns the work.
 
 ```sh
-# macOS and Linux
-curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+bun install --cwd fleet --frozen-lockfile
+bun fleet setup
+bun run --cwd fleet check
+bun test herdr
 ```
 
-```powershell
-# Windows
-powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
-```
+## Task tracking
 
-For a new project, click **Use this template** on GitHub. For a project that you already have, copy `prompts/` and `.agents/` into it,
-and `.claude/` if you use Claude Code.
+Run the commands from the owning project's checkout. When working in another repo, replace
+`bun fleet` with `bun /path/to/software-factory/fleet/cli.ts`. The tracker reads the current
+checkout's GitHub origin and scopes issue numbers to that repository.
+
+Use the [plan skill](.agents/skills/plan/SKILL.md) to prepare an unpublished issue proposal.
+The temporary JSON lines in `.fleet/drafts/<name>.jsonl` stay out of Git. GitHub Issues
+is the only source of task status. Once published, update the issues directly.
+
+| Command | Behavior |
+|---|---|
+| `bun fleet backlog` | Read unassigned issues with the fleet label. List ready tasks first, then dependencies and holds. |
+| `bun fleet track specs/001-fleet` | Preview the issue titles and dependencies. |
+| `bun fleet backlog --preview specs/001-fleet` | Include the draft in a read-only backlog preview. |
+| `bun fleet track specs/001-fleet --create` | After approval, create missing issues and one tracking issue with a checklist. |
+| `bun fleet finish T002` | Close the matching issue after the task branch adds commits and merges into the current feature branch. |
+
+The tracker skips assigned tasks and tasks labelled `fleet:active`. Set the issue's `Held` field
+to pause a task. Closed dependencies marked as unplanned do not count as completed.
+Step 4 will call `rememberBase` before it creates each worktree. Without the saved start,
+`finish` refuses to close an issue. A squash merge does not preserve the required ancestry.
 
 ## The prompts
 
@@ -48,26 +48,11 @@ Start your agent in the repo. Paste a file, or say "follow prompts/1-set-up-herd
 |---|---|---|
 | 1 | [Set up herdr-core](prompts/1-set-up-herdr-core.md) | Background agents, and an agent for each role |
 | 2 | [Spec and grill your fleet](prompts/2-spec-and-grill-your-fleet.md) | A spec with your decisions, and the rules in `AGENTS.md` |
-| 3 | [Build task tracking](prompts/3-build-task-tracking.md) | Task files, a backlog and GitHub issues |
+| 3 | [Build task tracking](prompts/3-build-task-tracking.md) | Repository-scoped GitHub Issues and backlog |
 | 4 | [Connect the agents](prompts/4-connect-the-agents.md) | Pulses, questions, reports, worktrees and a watchdog |
-| 5 | [Build the fleet view](prompts/5-build-the-fleet-view.md) | The live screen in your terminal |
+| 5 | [Build the fleet view](prompts/5-build-the-fleet-view.md) | Connect live fleet events to the Herdr mods |
 | 6 | [Build your first feature](prompts/6-build-your-first-feature.md) | Real work. From here you type one sentence: "I want ..." |
 | 7 | [Show the fleet](prompts/7-show-the-fleet.md) | A demo: different agents build a small app together, ask you a question and recover from a crash |
-
-## After that
-
-Say what you want: "I want people to export their data as CSV". The `fleet` skill does the rest: it writes the spec, grills you,
-plans the tasks and asks one time if it may start. Then the agents build, and you answer their questions in `bun fleet view`.
-
-## See where it goes
-
-`example/finished-fleet/` is one finished result, to compare with yours. This shows it with made-up data:
-
-```sh
-bun example/finished-fleet/fleet view --demo
-```
-
-`example/spec/` shows a [spec](example/spec/spec.md) before and after grilling.
 
 ## The skills
 
@@ -77,7 +62,7 @@ bun example/finished-fleet/fleet view --demo
 ## Good to know
 
 - hc is not a sandbox. An agent can do what your account can do.
-- Each agent uses your own plan or API credit. The prompts limit the fleet to three builders.
+- Each agent uses your own plan or API credit. The planned scheduler will choose concurrency from capacity and task dependencies.
 - herdr-core is a preview (0.x), so its commands can change.
 
 ## License

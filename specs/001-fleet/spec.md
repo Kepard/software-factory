@@ -41,14 +41,13 @@ Its mods should tell me which work needs attention, what passed and how much cap
   while unrelated work continues.
 - FR-028. Support Codex and Antigravity through interchangeable adapters. Adding a harness must leave orchestration and mod logic unchanged.
 - FR-029. Show host CPU, memory and disk usage. Show each agent's attributable resource and model usage with its harness name.
-  Label shared quotas and reset times separately. Show “unavailable” for missing or unverified readings.
+  Show the time left until each shared quota resets. Show “unavailable” for missing or unverified readings.
 - FR-030. Show test results, reviewer findings and required checks for each change. Identify what blocks a merge.
 - FR-031. Show watchdog alerts, recovery attempts and outcomes. Only the lead decides whether to restart work.
 - FR-032. Show cron schedules, next runs and previous results when available. Distinguish missing data from an empty schedule.
-- FR-033. Show historical activity by project, including completed issues, merges, failed checks and recoveries.
+- FR-033. Show recent Git commits in a section named Commits.
 - FR-034. Restore the custom layout, key bindings, themes, settings and future factory mods from the repo without private session data.
 - FR-035. Keep the default Herdr view compact. Show details only when I request them.
-- FR-036. Let me ask about the orchestrator's current work in a separate chat. Keep its questions and replies out of the main conversation.
 
 ## Out of scope
 
@@ -74,7 +73,7 @@ Production deployment, pushing branches during factory setup, changing the start
 - D-010. Separate harness-specific launch, permissions, status and usage handling from the shared factory and UI.
   Start with Codex and Antigravity (`agy`) so projects can switch tools without changing workflows.
 - D-011. Version portable Herdr files in `herdr/`. Keep runtime state local so the public repository can reproduce the UI safely.
-- D-012. Bring the Herdr interface forward before Step 3. Use a separate context for side questions so the main task can continue uninterrupted.
+- D-012. Bring the Herdr interface forward before Step 3. Keep one compact Factory panel.
 
 ## Open
 
@@ -98,4 +97,3 @@ Nothing.
 - With both harnesses active, session metrics stay separate. Missing usage never appears as zero or another agent's quota.
 - Run the same task with a test adapter without changing any mod. Verify each factory mod with `herdr-app check` and a live render.
 - Restoring the saved files reproduces the layout without Agent Diagram. Check empty CI and cron views as well as populated examples.
-- Ask a side question during work and verify the main session receives no messages or keystrokes.

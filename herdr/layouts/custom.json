@@ -409,6 +409,15 @@
               }
             },
             {
+              "id": "factory-dock",
+              "type": "block",
+              "hidden": true,
+              "content": { "mod": "factory-panel" },
+              "size": { "px": 366 },
+              "min": 300,
+              "max": 600
+            },
+            {
               "id": "sheet-right-margin",
               "type": "row",
               "children": [],
@@ -421,10 +430,10 @@
         },
         {
           "id": "work-bottom",
-          "type": "row",
-          "children": [],
+          "type": "block",
+          "content": { "mod": "factory-bar" },
           "size": {
-            "px": 8
+            "px": 30
           }
         }
       ],

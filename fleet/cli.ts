@@ -1,6 +1,7 @@
 import { resolve, delimiter } from "node:path";
 import { command, instructions, isRole, parseConfig, repo, roles, root, terminalName, type Role } from "./config";
 import { deliver, rpc } from "./hc";
+import { tracker } from "./tracker";
 
 const configPath = resolve(root, "fleet.config.json");
 async function loadConfig() {
@@ -25,6 +26,7 @@ async function setup() {
   }
 
   await check("Git", () => version("git"));
+  await check("GitHub CLI", () => version("gh"));
   await check("Bun", () => {
     if (!Bun.semver.satisfies(Bun.version, ">=1.3.0")) throw new Error("Install Bun 1.3 or later.");
     return Bun.version;
@@ -75,7 +77,8 @@ try {
   const task = parts.join(" ").trim();
   if (action === "setup" && !role) await setup();
   else if (action === "start" && role && isRole(role) && task) await start(role, task);
-  else throw new Error('Run bun fleet setup or bun fleet start <lead|builder|reviewer|critic> "task".');
+  else if (action && ["track","backlog","finish"].includes(action)) console.log(await tracker(Bun.argv.slice(2)));
+  else throw new Error("Use bun fleet setup, start, backlog, track or finish.");
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

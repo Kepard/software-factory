@@ -2,3 +2,7 @@ node_modules/
 .env
 .env.*
 reports/
+.fleet/
+herdr/mods/*/gpui-kit.d.ts
+herdr/mods/*/jsconfig.json
+herdr/factory/local.json

@@ -11,14 +11,14 @@ If your role is lead, go to "Lead the fleet".
 
 ## From the idea to the tasks
 
-Find the first step that is not done, and continue there. The files tell you: a spec, its `[OPEN]` marks, its `tasks.md`.
+Find the first step that is not done, and continue there. Check the spec, its `[OPEN]` marks and the project’s GitHub Issues with `bun fleet backlog`.
 
 1. **Size.** If one agent can do it in one task, say so and do it without the fleet. Else continue.
 2. **Branch.** If you are on the main branch, make a feature branch.
 3. **Spec.** Follow `.agents/skills/spec-it/SKILL.md`.
 4. **Grill.** Follow `.agents/skills/grill/SKILL.md`. Go there directly after the spec.
 5. **Plan.** Follow `.agents/skills/plan/SKILL.md`.
-6. **One yes.** Show the decisions, the tasks and which agent does each one. Ask: "Shall I start the fleet?" This is the only approval that you need before the build. Then commit the spec and the tasks. Make the GitHub issues if this project uses them.
+6. **One yes.** Show the decisions, the tasks and which agent does each one. Ask: "Shall I start the fleet?" This is the only approval that you need before the build. Publish approved drafts with `bun fleet track specs/<name> --create`. Do not commit the draft. Follow the project rules for commits.
 7. **Start.** Run `bun fleet up specs/<name>`. Tell the user to open `bun fleet view` in a terminal and to answer what is under QUESTIONS. Your work ends here: the lead continues.
 
 ## When the user asks how it goes
@@ -38,7 +38,7 @@ You start, check and merge. You do not write feature code. You work in the main 
 5. When a builder reports, run the check from its task yourself, in its worktree. Then start a reviewer: `bun fleet start reviewer --task T001`. If it ends its turn without a report, read its last message with `hc read`.
 6. If the check or the review fails, send the finding to the builder: `bun fleet send t001 "..."`. Do not use `hc send`: Codex can miss its Enter. After two failed attempts, stop and use `bun fleet ask`.
 7. If both pass, merge the branch into the feature branch. Run the check again after the merge.
-8. Run `bun fleet finish T001`. It ticks the task, closes the issue, ends its agents, removes the worktree and commits tasks.md.
+8. Run `bun fleet finish T001`. It verifies the merge and closes the matching GitHub issue. Keep the worktree if it contains uncommitted changes.
 9. Go to step 1 until all tasks are done. Then run all checks and tell the user in ten lines or fewer: what works, what you decided, what is open, and the command that shows the result.
 
 Rules for the lead:
