@@ -1,39 +1,158 @@
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, checking, layout, nextCommand, run, theme } from "herdr";
+import {
+  agents,
+  appHome,
+  checking,
+  exec,
+  layout,
+  nextCommand,
+  readTextFile,
+  run,
+  terminals,
+  theme,
+  window,
+} from "herdr";
 
 function dock() {
-  return layout()?.children?.find(x => x.id === "work")?.children
-    ?.find(x => x.id === "work-body")?.children?.find(x => x.id === "factory-dock");
+  return layout()
+    ?.children?.find((x) => x.id === "work")
+    ?.children?.find((x) => x.id === "work-body")
+    ?.children?.find((x) => x.id === "factory-dock");
 }
 
 export default class FactoryBar extends View {
   init(_, cx) {
+    this.feed = {};
+    this.generation = 0;
     if (checking()) return;
-    cx.spawn(async cx => {
+    cx.spawn(async (cx) => {
       for (;;) {
         const action = await nextCommand();
         if (action === "dashboard") run("layout.toggle", { id: "factory-dock" });
         cx.notify();
       }
     });
+    cx.timer.every(5000, (cx) => {
+      if (this.offline && window()?.visible !== false) this.subscribe(cx, true);
+    });
   }
 
-  render() {
-    const t = theme(), panel = dock();
-    const waiting = agents().filter(a => a.status === "blocked" || a.status === "error");
+  subscribe(cx, retry = false) {
+    const names = [
+      ...new Set(
+        terminals()
+          .filter((t) => !t.address.includes("/") && t.state === "live")
+          .map((t) => t.labels?.fleet)
+          .filter((n) => /^fleet-[a-z0-9._-]{1,26}$/.test(n)),
+      ),
+    ].sort();
+    const key = JSON.stringify(names);
+    if (!retry && this.key === key) return;
+    this.key = key;
+    const generation = ++this.generation;
+    if (!names.length) {
+      this.feed = {};
+      this.offline = false;
+      return;
+    }
+    cx.spawn(async (cx) => {
+      let versions = {};
+      try {
+        const bun = JSON.parse(await readTextFile(appHome() + "/factory/local.json")).bun;
+        while (generation === this.generation) {
+          const result = await exec(
+            bun,
+            [appHome() + "/factory/bridge.ts", "listen", JSON.stringify({ names, versions })],
+            { cwd: appHome(), timeout: 55000 },
+          );
+          if (generation !== this.generation) return;
+          if (result.code !== 0) throw Error("Fleet offline");
+          const data = JSON.parse(result.stdout);
+          if (!data) continue;
+          versions = data.versions;
+          this.feed = data;
+          this.offline = false;
+          if (dock() && !dock().hidden) run("factory-panel.changed");
+          cx.notify();
+        }
+      } catch {
+        if (generation !== this.generation) return;
+        this.offline = true;
+        if (dock() && !dock().hidden) run("factory-panel.offline");
+        cx.notify();
+      }
+    });
+  }
+
+  render(cx) {
+    if (!checking() && window()?.visible !== false) this.subscribe(cx);
+    else if (this.key) {
+      this.key = null;
+      this.generation++;
+    }
+    const t = theme(),
+      panel = dock();
+    const waiting = agents().filter((a) => a.status === "blocked" || a.status === "error");
     const button = (id, label, key) => {
       const active = panel && !panel.hidden;
-      return h_flex().id(id + "-toggle").h(23).items_center().gap(7).px(9).rounded(6)
-        .cursor_pointer().tooltip(label + "  ·  " + key).bg(active ? t.selected : t.chrome)
-        .hover(s => s.bg(t.hover)).text_color(active ? t.foreground : t.muted)
-        .on_click(() => run("layout.toggle", {id:"factory-dock"})).child(label);
+      return h_flex()
+        .id(id + "-toggle")
+        .h(23)
+        .items_center()
+        .gap(6)
+        .px(8)
+        .rounded(7)
+        .cursor_pointer()
+        .tooltip(label + "  ·  " + key)
+        .bg(active ? t.selected : t.chrome)
+        .hover((s) => s.bg(t.hover))
+        .text_color(active ? t.foreground : t.muted)
+        .on_click(() => run("layout.toggle", { id: "factory-dock" }))
+        .child(svg("mods/workspace-chrome/panel-right.svg").size(13))
+        .child(label);
     };
-    return h_flex().size_full().items_center().px(9).gap(4).text_size(12).bg(t.chrome)
+    return h_flex()
+      .size_full()
+      .items_center()
+      .px(8)
+      .gap(4)
+      .border_t(1)
+      .border_color(t.border)
+      .text_size(11.8)
+      .text_color(t.muted)
+      .bg(t.chrome)
       .child(button("factory-dashboard", "Factory", "Ctrl Alt F"))
-      .when(waiting.length > 0, el => el.child(div().flex_1()).child(
-        div().id("factory-waiting").text_color(t.blocked).cursor_pointer().px(8)
-          .on_click(() => run("terminal.peek", { terminal: waiting[0].address }))
-          .child(waiting.length + " need attention")));
+      .when(!!this.feed.pending || !!this.feed.incidents || this.offline, (el) =>
+        el.child(
+          div()
+            .id("factory-questions")
+            .px(8)
+            .text_color(t.blocked)
+            .cursor_pointer()
+            .on_click(() => {
+              run("layout.show", { id: "factory-dock" });
+              run(this.feed.pending ? "factory-panel.questions" : "factory-panel.alerts");
+            })
+            .child(
+              this.offline
+                ? "Fleet stale"
+                : this.feed.pending
+                  ? this.feed.pending + (this.feed.pending === 1 ? " question" : " questions")
+                  : this.feed.incidents + " alerts",
+            ),
+        ),
+      )
+      .when(waiting.length > 0, (el) =>
+        el.child(div().flex_1()).child(
+          div()
+            .id("factory-waiting")
+            .text_color(t.blocked)
+            .cursor_pointer()
+            .px(8)
+            .on_click(() => run("terminal.peek", { terminal: waiting[0].address }))
+            .child(waiting.length + " need attention"),
+        ),
+      );
   }
 }

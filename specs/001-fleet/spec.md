@@ -47,7 +47,8 @@ Its mods should tell me which work needs attention, what passed and how much cap
 - FR-032. Show cron schedules, next runs and previous results when available. Distinguish missing data from an empty schedule.
 - FR-033. Show recent Git commits in a section named Commits.
 - FR-034. Restore the custom layout, key bindings, themes, settings and future factory mods from the repo without private session data.
-- FR-035. Keep the default Herdr view compact. Show details only when I request them.
+- FR-035. Match Herdr's built-in sidebars. Show every section and its details by default in one compact scrolling panel.
+  When a line is clipped, move its text from right to left on hover. Reset the text when the pointer leaves.
 
 ## Out of scope
 
@@ -74,6 +75,8 @@ Production deployment, pushing branches during factory setup, changing the start
   Start with Codex and Antigravity (`agy`) so projects can switch tools without changing workflows.
 - D-011. Version portable Herdr files in `herdr/`. Keep runtime state local so the public repository can reproduce the UI safely.
 - D-012. Bring the Herdr interface forward before Step 3. Keep one compact Factory panel.
+- D-013. Remove the section and task toggles so that I can scan the whole panel at once.
+  Keep session metrics on one line and use Herdr's native animation for overflow.
 
 ## Open
 

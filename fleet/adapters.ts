@@ -54,18 +54,25 @@ export async function launch(
           "Use pulse <step> <text> --progress <0-100> and report <result>. End your turn after ask.",
           prompt,
         ].join("\n");
-  if (old) await rpc("terminal.rm", { terminal: old.address });
-  const { address } = await rpc("terminal.run", {
-    name,
-    cwd,
-    parent,
-    caller: parent,
-    no_notify: true,
-    outlive_parent: true,
-    ...(a ? { line: a.line } : { argv: [process.execPath, cli, "watchdog"] }),
-    env: { PATH: agentPath() },
-    labels: { fleet: p.fleet, agent: a?.agent ?? "bun", role, task },
-  });
+  if (old) await store.update((s) => event(s, "Restart requested for " + name));
+  let address: string;
+  try {
+    if (old) await rpc("terminal.rm", { terminal: old.address });
+    ({ address } = await rpc("terminal.run", {
+      name,
+      cwd,
+      parent,
+      caller: parent,
+      no_notify: true,
+      outlive_parent: true,
+      ...(a ? { line: a.line } : { argv: [process.execPath, cli, "watchdog"] }),
+      env: { PATH: agentPath() },
+      labels: { fleet: p.fleet, agent: a?.agent ?? "bun", role, task },
+    }));
+  } catch (error) {
+    if (old) await store.update((s) => event(s, "Restart failed for " + name));
+    throw error;
+  }
   await store.update((s) => {
     register?.(s, address);
     if (old) {

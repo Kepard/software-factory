@@ -51,7 +51,15 @@ export type Job = {
   nonce?: string;
   approved?: string;
   merged?: string;
-  evidence?: { head: string; target: string; policy: string; passed: boolean; checks: string[]; at: number };
+  evidence?: {
+    head: string;
+    target: string;
+    policy: string;
+    passed: boolean;
+    checks: string[];
+    remaining?: string[];
+    at: number;
+  };
 };
 export type Pending = { id: string; to: string; text: string; claimed?: number; uncertain?: boolean };
 export type State = {

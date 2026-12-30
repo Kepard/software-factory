@@ -7,9 +7,12 @@ const home = resolve(process.env.HERDR_APP_HOME || join(homedir(),".config/herdr
 const source = (p:string) => readFileSync(join(root,p),"utf8");
 const profile = process.argv.includes("--profile");
 const files = new Map<string,string>();
-const tools = ["node","codex","agy","gh","git"].map(name => Bun.which(name)).filter(Boolean) as string[];
+const tools = ["node","codex","agy","gh","git","hc"].map(name => Bun.which(name)).filter(Boolean) as string[];
 files.set("factory/local.json", JSON.stringify({bun:process.execPath,dirs:[...new Set(tools.map(f=>dirname(f)))]}));
-for (const name of ["adapters.ts","bridge.ts"]) files.set("factory/"+name,source("factory/"+name));
+// Bundle the shared fleet protocol into the profile. No checkout path is required at runtime.
+const bundle=await Bun.build({entrypoints:[join(root,"factory/bridge.ts")],target:"bun",format:"esm"});
+if(!bundle.success || bundle.outputs.length!==1) throw Error("Cannot build the factory helper.");
+files.set("factory/bridge.ts",await bundle.outputs[0]!.text());
 for (const name of ["factory-bar","factory-panel"]) {
   for (const file of ["mod.json","main.js"]) {
     const path = "mods/"+name+"/"+file;
@@ -17,6 +20,7 @@ for (const name of ["factory-bar","factory-panel"]) {
   }
 }
 files.set("mods/factory-panel/countdown.js",source("mods/factory-panel/countdown.js"));
+files.set("mods/factory-panel/model.js",source("mods/factory-panel/model.js"));
 if (profile) {
   for (const path of ["themes/dank-theme.json","themes/dank-theme-dark.json","settings.json"])
     files.set(path,source(path));

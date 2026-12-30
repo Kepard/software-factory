@@ -47,6 +47,12 @@ export function observe(s: State, list: Worker[], tasks: Task[], now = Date.now(
       );
   }
   for (const t of ready(tasks, s)) notice("ready:" + t.id, t.id + " ready. Check available resources.");
+  for (const key of s.alerts) {
+    if (alerts.includes(key) || !/:(blocked|stalled|error)$/.test(key)) continue;
+    const agent = list.find((t) => t.address === key.split(":")[0]);
+    if (agent?.state === "live" && !s.ignored.includes(agent.address))
+      event(s, "Cleared " + key + " · " + (agent.name ?? agent.address));
+  }
   s.alerts = alerts;
   s.queue = s.queue.filter((q) => !q.id.startsWith("alert:") || alerts.includes(q.id.slice(6)));
 }

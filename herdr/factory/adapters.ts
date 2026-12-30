@@ -51,16 +51,20 @@ function inspectRollout(file: string) {
     const meta = JSON.parse(block(0, 512 * 1024).split("\n")[0]!).payload;
     if (meta.parent_thread_id || typeof meta.source !== "string" ||
         !/^[a-f0-9-]{36}$/.test(meta.id)) return;
-    let usage;
+    let usage,limits;
     for (const line of block(Math.max(0, size - 512 * 1024), 512 * 1024).split("\n").reverse()) {
       if (!line.includes('"token_count"')) continue;
       try {
         const { payload } = JSON.parse(line);
-        if (payload?.type === "token_count" && payload.info) { usage = payload; break; }
+        if (payload?.type === "token_count") {
+          if(payload.info && !usage) usage=payload;
+          if(payload.rate_limits && !limits) limits=payload.rate_limits;
+          if(usage && limits) break;
+        }
       } catch { /* Partial record at a block boundary. */ }
     }
     return { cwd: meta.cwd, id: meta.id, tokens: usage?.info.total_token_usage?.total_tokens,
-      limits: usage?.rate_limits };
+      limits };
   } finally { closeSync(fd); }
 }
 
@@ -97,11 +101,11 @@ export function codexSession(cwd: string, table: string, pid?: number) {
     } catch { /* Missing or incomplete session. */ }
   }
   const direct = records.filter(r => r.direct);
-  return direct.length === 1 ? direct[0] : records.length === 1 ? records[0] : undefined;
+  return direct.length === 1 ? direct[0] : !pid && records.length === 1 ? records[0] : undefined;
 }
 
 export function quotaRows(limits: any): Row[] {
-  return [limits?.primary, limits?.secondary].filter(x => x && Number.isFinite(x.used_percent))
+  return [limits?.primary, limits?.secondary].filter(x => x && Number.isFinite(x.used_percent) && Number.isFinite(x.window_minutes) && x.window_minutes>0)
     .map(x => [x.window_minutes % 1440 === 0 ? x.window_minutes/1440 + "d window" :
       x.window_minutes/60 + "h window", Math.round(100-x.used_percent) + "% left",
       "", x.resets_at ? x.resets_at * 1000 : undefined] as Row);
@@ -123,6 +127,9 @@ export function agyRows(data: any): Row[] {
 export const adapters = [
   {
     name: "Codex", match: /codex/i,
+    tokens(agent:Agent,table:string) {
+      return agent.pid ? codexSession(agent.cwd,table,agent.pid)?.tokens : undefined;
+    },
     async quota(agents: Agent[], table: string) {
       for (const agent of agents) {
         const session = codexSession(agent.cwd, table, agent.pid);

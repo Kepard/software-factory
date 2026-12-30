@@ -46,7 +46,11 @@ test("watchdog alerts once per incident and excludes recent pulses, questions an
   observe(s, [agent], [], now);
   expect(s.alerts).toHaveLength(0);
   observe(s, [agent], [], 2 * now);
-  expect(s.events).toHaveLength(2);
+  expect(s.events.map((e) => e.text)).toEqual([
+    "builder stalled",
+    "Cleared t1:stalled · builder",
+    "builder stalled",
+  ]);
   record(s, t, { kind: "ask", text: "?", why: "test", options: ["a", "b"], onlyUser: true }, "1");
   expect(status(agent, s, [], 2 * now)).toBe("waiting");
 });

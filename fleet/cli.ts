@@ -92,13 +92,32 @@ async function view(p: Project) {
   for (const e of state.events.slice(-5)) console.log(e.text);
 }
 
+async function showPanel(demo = false) {
+  const command = async (...args: string[]) => {
+    const child = Bun.spawn(["herdr-app", "do", ...args], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    if ((await child.exited) !== 0) throw Error("Open Herdr with the custom layout or use view --once.");
+  };
+  await command("layout.show", "--id", "factory-dock");
+  await command(demo ? "factory-panel.demo" : "factory-panel.live");
+}
+
 async function run(args: string[]) {
   const [action, first, second] = args;
   if (action === "setup") return setup();
   if (action === "backlog" || (action === "track" && !args.includes("--create"))) return tracker(args);
+  if (action === "view" && args.includes("--demo")) {
+    if (!args.includes("--once")) return showPanel(true);
+    const path = import.meta.dir + "/../herdr/mods/factory-panel/model.js";
+    return (await import(path)).demoText();
+  }
   const p = project(),
     store = new Store(p.fleet);
-  if (action === "view" && (!first || first === "--once")) return view(p);
+  if (action === "view" && !first) return showPanel();
+  if (action === "view" && first === "--once") return view(p);
   if (action === "pulse" && first && second && args[3] === "--progress" && args[4])
     return post(p, { kind: "pulse", step: first, text: second, progress: Number(args[4]) });
   if (action === "report" && first) return post(p, { kind: "report", text: first });
@@ -125,6 +144,13 @@ async function run(args: string[]) {
   if (action === "track") return tracker(args);
   if (action === "up" && first) {
     await up(p, first);
+    if (!actor && process.stdin.isTTY && process.stdout.isTTY) {
+      try {
+        await showPanel();
+      } catch {
+        console.warn("Open Factory with Ctrl+Alt+F in Herdr.");
+      }
+    }
     return view(p);
   }
   if (action === "down") return "Stopped " + (await stop(p)).join(", ");

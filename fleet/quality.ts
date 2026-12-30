@@ -251,7 +251,15 @@ export async function check(p: Project, id: string) {
   await store.update((s) => {
     const current = s.jobs[id]!;
     if (current.nonce !== job.nonce) throw Error("Review changed.");
-    current.evidence = { head, target: base, passed, at: Date.now(), policy: hash, checks: ran };
+    current.evidence = {
+      head,
+      target: base,
+      passed,
+      at: Date.now(),
+      policy: hash,
+      checks: ran,
+      remaining: checks.slice(ran.length).map((argv) => JSON.stringify(argv)),
+    };
     event(s, id + (passed ? " passed checks" : " failed checks"));
   });
   if (!passed) throw Error("Required check failed.");

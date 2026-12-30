@@ -1,7 +1,10 @@
 import { cpus, totalmem, freemem, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { existsSync, readFileSync, readdirSync, statfsSync, lstatSync } from "node:fs";
-import { adapters, codexSession, descendants, output, processTable, type Row, type Agent } from "./adapters";
+import { adapters, descendants, output, processTable, type Row, type Agent } from "./adapters";
+import { listen, live, reply, projects } from "./live";
+import { github } from "../../fleet/tracker";
+import { backlog, parseIssues, type Issue } from "../../fleet/tasks";
 
 export function repository(url: string) {
   const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/i.exec(url);
@@ -36,9 +39,8 @@ async function resources(cwd: string) {
   ];
 }
 
-async function usage(agents: Agent[]): Promise<Group[]> {
-  const table = processTable();
-  const rows = agents.map(a => {
+export function sessionRows(agents:Agent[],table:string) {
+  return agents.map(a => {
     const tree = a.pid && descendants(table,a.pid);
     let kb = 0, cpu = 0;
     for (const line of table.trim().split("\n")) {
@@ -46,12 +48,15 @@ async function usage(agents: Agent[]): Promise<Group[]> {
       if (tree && tree.has(pid!)) { kb += rss!; cpu += load!; }
     }
     const adapter = adapters.find(x => x.match.test(a.app));
-    const tokens = /codex/i.test(a.app) && !agents.some(b => b !== a && b.cwd === a.cwd && b.app === a.app)
-      ? codexSession(a.cwd,table,a.pid)?.tokens : undefined;
+    const tokens = adapter?.tokens?.(a,table);
     return [(a.name || a.id) + " · " + (adapter?.name ?? a.app),
       Number.isFinite(tokens) ? tokens.toLocaleString("en-US") + " tokens" : "Tokens unavailable",
       kb ? Math.round(kb/1024) + " MB  ·  " + cpu.toFixed(1) + "% CPU avg · local tree" : "Process usage unavailable"] as Row;
   });
+}
+
+async function usage(agents: Agent[]): Promise<Group[]> {
+  const table=processTable(),rows=sessionRows(agents,table);
   const accounts = await Promise.all(adapters.map(async a => {
     const matched = agents.filter(t => a.match.test(t.app));
     const title = a.name + " · shared quota";
@@ -69,8 +74,8 @@ export function schedules(source: string, file: string) {
   for (const entry of workflow?.on?.schedule ?? []) {
     if (typeof entry.cron !== "string") continue;
     const zone = entry.timezone || "UTC";
-    const next = zone === "UTC" ? Bun.cron.parse(entry.cron) : null;
-    rows.push([simple(String(workflow.name || file)),entry.cron, next ? "Next " + stamp(next.toISOString()) : zone]);
+    const next = Bun.cron.parse(entry.cron,Date.now(),{tz:zone});
+    rows.push([simple(String(workflow.name || file)),simple(entry.cron), next ? "Next " + stamp(next.toISOString()) : "Next run unavailable"]);
   }
   return rows;
 }
@@ -81,10 +86,22 @@ function cron(root: string) {
   if (!existsSync(path)) return rows;
   for (const file of readdirSync(path).filter(f => /\.ya?ml$/.test(f))) {
     const p = join(path,file);
-    if (!lstatSync(p).isFile() || lstatSync(p).size > 512*1024) continue;
+    if (!lstatSync(p).isFile() || lstatSync(p).size > 512*1024) throw Error("Workflow unavailable.");
     rows.push(...schedules(readFileSync(p,"utf8"),file));
   }
   return rows;
+}
+
+export function issueRows(repo:string,issues:Issue[]):Row[] {
+  const {tasks}=parseIssues(issues);
+  return backlog(tasks).map(({task,state,reason})=>[simple(task.title),state,
+    repo+"#"+task.number+" · "+task.id+(reason?" · "+simple(reason):"")]);
+}
+
+export function ciRows(repo:string,prs:any[]):Row[] {
+  return prs.flatMap(p=>[[repo+"#"+p.number,p.reviewDecision || "No review"],
+    ...(p.statusCheckRollup ?? []).map((r:any)=>[simple(r.name || r.context || "Check"),
+      r.conclusion || r.state || r.status || "Unavailable",repo+"#"+p.number])]);
 }
 
 async function project(root: string, section: string): Promise<Group[]> {
@@ -109,39 +126,45 @@ async function project(root: string, section: string): Promise<Group[]> {
   };
   if (section === "cron") {
     const local = await group("Schedules",async () => cron(root));
-    return repo && local.rows.length ? [local,await group("Scheduled runs",()=>runs(true))] : [local];
+    if(!local.rows.length) return [local];
+    return [local,repo ? await group("Scheduled runs",()=>runs(true)) :
+      {title:label+" · Scheduled runs",rows:[],error:true}];
   }
   if (!repo) return [{title:label,rows:[["No GitHub origin",""]]}];
   if (section === "quality") return Promise.all([
     group("CI runs",()=>runs()),
     group("Review & checks",async () => {
-      const data = await gh(repo,["pr","list","--limit","8","--json","number,reviewDecision,statusCheckRollup"]);
-      return data.flatMap((p:any) => [[ "#" + p.number, p.reviewDecision || "No review" ],
-        ...(p.statusCheckRollup ?? []).map((r:any) => [simple(r.name || r.context || "Check"), r.conclusion || r.state || r.status])]);
+      const data = await gh(repo,["pr","list","--limit","100","--json","number,reviewDecision,statusCheckRollup"]);
+      return ciRows(repo,data);
     })
   ]);
-  return Promise.all(["issue","pr"].map(type => group(type === "issue" ? "Open issues" : "Open PRs",async () => {
-    const items = await gh(repo,[type,"list","--state","open","--limit","10","--json","number,title"]);
-    return items.map((item:any) => [simple(item.title),"#" + item.number]);
-  })));
+  return Promise.all([
+    group("Backlog",async()=>issueRows(repo,await github(root).issues())),
+    group("Open issues",async()=>{
+      const items=await gh(repo,["issue","list","--state","open","--limit","100","--json","number,title,labels"]);
+      return items.filter((i:any)=>!i.labels.some((l:any)=>l.name==="fleet" && /^T\d+ /.test(i.title)))
+        .map((i:any)=>[simple(i.title),"#"+i.number]);
+    }),
+    group("Open PRs",async()=>{
+      const items=await gh(repo,["pr","list","--state","open","--limit","100","--json","number,title"]);
+      return items.map((i:any)=>[simple(i.title),"#"+i.number]);
+    })
+  ]);
 }
 
 export async function collect(input: Request) {
   if (input.section === "resources") return resources(input.cwd);
   if (input.section === "usage") return usage(input.agents);
-  const roots = new Set<string>();
-  for (const cwd of input.roots) {
-    const root = await git(cwd,"rev-parse","--show-toplevel").catch(()=>"");
-    if (root) roots.add(root);
-  }
-  if (!roots.size) return [{title:"Projects",rows:[["No local Git repository",""]]}];
-  const groups = [];
-  for (const root of roots) groups.push(...await project(root,input.section));
-  return groups;
+  const roots=projects(input.roots);
+  if (!roots.length) return [{title:"Projects",rows:[["No local Git repository",""]]}];
+  return (await Promise.all(roots.map(p=>project(p.root,input.section)))).flat();
 }
 
 async function main() {
   const [action,value] = Bun.argv.slice(2);
+  if (action === "listen") {const {names,versions}=JSON.parse(value!);return listen(names,versions);}
+  if (action === "live") return live(JSON.parse(value!).roots);
+  if (action === "answer") return reply(JSON.parse(value!));
   if (action === "collect") return collect(JSON.parse(value!));
   throw Error("Unknown request");
 }
