@@ -8,7 +8,7 @@ const sample = {
     a: { start: "a run", readOnly: "a read" },
     b: { start: "b run", readOnly: "b read" },
   },
-  builders: 3, stalledMinutes: 15,
+  stalledMinutes: 15,
 };
 
 test("each role has short instructions and a valid, distinct terminal name", async () => {

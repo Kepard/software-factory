@@ -1,16 +1,29 @@
-type Status = { state: string };
+type Status = { state: string; msg?: string };
 export type Terminal = {
   state: string;
   status?: Status | null;
   records?: Record<string, Status>;
   turn?: number;
   reported?: boolean;
+  status_ms?: number | null;
+  exit_code?: number | null;
+  reason?: string | null;
+  parent?: string | null;
+  created_ms?: number;
+};
+export type Worker = Terminal & {
+  address:string; name:string|null; cwd:string; labels:Record<string,string>;
 };
 
 type Results = {
   "server.status": { version: string };
   "terminal.run": { address: string };
-  "terminal.get": Terminal;
+  "terminal.get": Worker;
+  "terminal.list": { terminals:Worker[] };
+  "terminal.kill": Worker;
+  "terminal.rm": unknown;
+  "doc.get": { version:number; value:unknown };
+  "doc.set": { version:number };
   "terminal.read": { text: string };
   "terminal.send": { turn: number; started?: boolean | null };
   "terminal.keys": unknown;
@@ -35,7 +48,7 @@ export async function rpc<M extends keyof Results>(
     new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
   ]);
   if (code !== 0 || !out.trim()) {
-    throw new HcError("Cannot connect to hc. " + err.trim());
+    throw new HcError("Cannot connect to hc. " + err.trim(),"connection");
   }
   const reply = JSON.parse(out);
   if (reply.id !== 1 || reply.jsonrpc !== "2.0") throw new HcError("Invalid reply from hc.");
@@ -50,7 +63,7 @@ export function blocked(t: Terminal) {
 
 export async function deliver(
   terminal: string, name: string, text: string,
-  call = rpc, sleep = Bun.sleep, now = Date.now,
+  call = rpc, sleep = Bun.sleep, now = Date.now, defer = false,
 ) {
   const target = { terminal, caller: process.env.HC_TERMINAL_ID };
   const deadline = now() + 300_000;
@@ -86,6 +99,8 @@ export async function deliver(
       previousScreen = undefined;
     }
     if (!ready) {
+      if (defer && (state || blocked(t) || t.reported || Object.keys(t.records ?? {}).length))
+        throw new HcError("Terminal is not ready.","pending");
       await sleep(500);
       continue;
     }
@@ -105,6 +120,7 @@ export async function deliver(
         error.kind === "blocked" || error.kind === "status_mismatch" ||
         error.message.includes("is still starting: its output has not settled")
       )) {
+        if (defer) throw new HcError("Terminal is not ready.","pending");
         await sleep(500);
         continue;
       }

@@ -5,11 +5,10 @@ export const repo = basename(root).toLowerCase().replace(/[^a-z0-9._-]/g, "-");
 export const roles = ["lead", "builder", "reviewer", "critic"] as const;
 export type Role = typeof roles[number];
 
-type Agent = { start: string; readOnly?: string };
+type Agent = { start: string; readOnly?: string; executable?: string };
 export type Config = {
   roles: Record<Role, string>;
   agents: Record<string, Agent>;
-  builders: number;
   stalledMinutes: number;
 };
 
@@ -26,11 +25,9 @@ export function parseConfig(value: unknown): Config {
   if (!config?.agents || !config.roles) {
     throw new Error("Specify agents and roles in fleet.config.json.");
   }
-  for (const key of ["builders", "stalledMinutes"] as const) {
-    if (!Number.isSafeInteger(config[key]) || config[key] < 1) {
-      throw new Error("Set " + key + " to a positive integer.");
-    }
-  }
+  if ("builders" in config) throw new Error("Remove builders. The scheduler uses available capacity.");
+  if (!Number.isSafeInteger(config.stalledMinutes) || config.stalledMinutes < 1)
+    throw new Error("Set stalledMinutes to a positive integer.");
   for (const role of roles) {
     const name = config.roles[role];
     const agent = config.agents[name];

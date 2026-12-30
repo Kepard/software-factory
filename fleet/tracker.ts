@@ -9,7 +9,7 @@ export function repoName(origin: string) {
   return repo;
 }
 
-function git(cwd:string,...args:string[]) {
+export function git(cwd:string,...args:string[]) {
   const run = Bun.spawnSync(["git",...args],{cwd,stderr:"pipe",stdout:"pipe"});
   if (!run.success) throw Error("Git could not run " + args[0] + ". Check the branch and task references.");
   return run.stdout.toString().trim();
@@ -55,17 +55,25 @@ export function github(cwd:string):Api {
     if (data) args.push("--input","-");
     const p = Bun.spawn(args,{cwd,stdout:"pipe",stderr:"pipe",timeout:60000,
       stdin:data ? new Blob([JSON.stringify(data)]) : "ignore",env:{...process.env,GH_PROMPT_DISABLED:"1"}});
-    const [code,out] = await Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);
-    if (code !== 0) throw Error("GitHub " + method + " failed for " + repo + ". Check gh auth status and repository access.");
+    const [code,out,err] = await Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);
+    if (code !== 0) {
+      const status = err.match(/HTTP \d{3}/)?.[0] ?? "connection error";
+      throw Error("GitHub " + method + " failed for " + repo + " (" + status + "). " +
+        (method === "GET" ? "Check gh auth status and repository access." : "Check the live issues before you retry."));
+    }
     if (pages) return out.trim() ? out.trim().split(/\r?\n/).map(s=>JSON.parse(s)) : [];
     return JSON.parse(out);
   }
+  let nextWrite = 0;
   async function write(path:string,method:string,data:object) {
+    if (nextWrite > Date.now()) await Bun.sleep(nextWrite-Date.now());
     const info = await request("");
     if (origin() !== repo || info.full_name.toLowerCase() !== repo.toLowerCase() ||
         !info.has_issues || info.archived || !info.permissions?.push)
       throw Error("Cannot verify the writable issue target " + repo + ".");
-    return request(path,method,data);
+    const result = await request(path,method,data);
+    nextWrite = Date.now()+2500;
+    return result;
   }
   return {
     repo,
@@ -100,7 +108,7 @@ export async function track(api:Api, spec:string, draft:Task[], mode:"preview"|"
     if (!old) pending.push({...t, number:undefined});
   }
   validate([...pending,...tasks]);
-  const combined = [...tasks,...pending];
+  const combined = [...tasks,...pending].sort((a,b)=>Number(a.id.slice(1))-Number(b.id.slice(1)));
   if (mode === "backlog") return "Preview only · "+api.repo+"\n"+describe(api.repo,combined);
   const index = indexes.get(spec);
   if (index && pending.length) throw Error("This plan already has a tracking issue. Use a new spec for additional tasks.");
@@ -122,10 +130,11 @@ export async function track(api:Api, spec:string, draft:Task[], mode:"preview"|"
   return result.join("\n");
 }
 
-export async function finish(api:Api,root:string,ref:string) {
+export async function finish(api:Api,root:string,ref:string,expectedId?:string) {
   const {tasks} = parseIssues(await api.issues());
   const task = tasks.find(t => ref === t.id || ref === "#"+t.number || ref === api.repo+"#"+t.number);
   if (!task || !task.number) throw Error("No matching fleet issue in "+api.repo+".");
+  if (expectedId && expectedId!==task.id) throw Error("The issue changed. Verify the task ID.");
   if (task.closed) return api.repo+"#"+task.number+" is already closed.";
   if (task.held || task.after?.some(id=>!tasks.some(t=>t.id===id && t.closed && !t.canceled)))
     throw Error("Resolve the hold or dependencies first.");

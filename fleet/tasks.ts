@@ -10,6 +10,7 @@ export type Draft = {
   after?: string[];
   held?: string;
   parallel?: boolean;
+  agent?: string;
 };
 export type Task = Draft & {
   spec: string;
@@ -41,6 +42,7 @@ export function validate(tasks: Task[]) {
     const where = source(t,i);
     if (!idPattern.test(t.id) || !specPattern.test(t.spec) || ![t.title,t.do,t.check].every(line) ||
         !Array.isArray(t.files) || !t.files.length || !t.files.every(line) ||
+        (t.agent !== undefined && !/^[a-z0-9_-]+$/.test(t.agent)) ||
         (t.held !== undefined && !line(t.held)) || (t.parallel !== undefined && typeof t.parallel !== "boolean") ||
         (t.after !== undefined && (!Array.isArray(t.after) || !t.after.every(line)))) {
       throw Error(where + " has an invalid task. Check the ID, title, files, work and check.");
@@ -69,7 +71,7 @@ export function readDraft(root: string, spec: string, repo: string): Task[] {
     try { v = JSON.parse(raw); }
     catch { throw Error("Invalid JSON on draft line " + (i+1) + "."); }
     if (v?.repo !== repo) throw Error("Wrong repository on draft line " + (i+1) + ".");
-    const {id,title,files,do:work,check,after,held,parallel} = v;
+    const {id,title,files,do:work,check,after,held,parallel,agent} = v;
     return { spec,id,title,files,do:work,check,after,held,parallel };
   });
 }
@@ -84,6 +86,7 @@ export function taskBody(t: Task) {
     "Check: " + t.check,
     "After: " + (t.after ?? []).join(", "),
     "Held: " + (t.held ?? ""),
+    ...(t.agent ? ["Agent: "+t.agent] : []),
     "Parallel: " + (t.parallel ? "yes" : "no"),
   ].join("\n\n");
 }
@@ -119,6 +122,7 @@ export function parseIssues(issues: Issue[]) {
     tasks.push({
       id, spec, number:item.number, title:item.title.replace(new RegExp("^"+id+" +"),""),files,
       do:field("Do"),check:field("Check"), after:after ? after.split(/,\s*/) : [],
+      agent:/^Agent:/m.test(body) ? field("Agent") : undefined,
       held:field("Held") || undefined, parallel:parallel==="yes",
       assigned:!!item.assignees.length || item.labels.some(l=>l.name==="fleet:active"),
       closed:item.state==="closed", canceled:item.state_reason==="not_planned",

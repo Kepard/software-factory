@@ -9,8 +9,11 @@
     "codex": {
       "start": "codex --no-daemon -c check_for_update_on_startup=false --sandbox workspace-write",
       "readOnly": "codex --no-daemon -c check_for_update_on_startup=false --sandbox read-only"
+    },
+    "antigravity": {
+      "executable": "agy",
+      "start": "agy --sandbox --no-server"
     }
   },
-  "builders": 3,
   "stalledMinutes": 15
 }

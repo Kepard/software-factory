@@ -1,15 +1,17 @@
-import { resolve, delimiter } from "node:path";
-import { command, instructions, isRole, parseConfig, repo, roles, root, terminalName, type Role } from "./config";
-import { deliver, rpc } from "./hc";
-import { tracker } from "./tracker";
-
-const configPath = resolve(root, "fleet.config.json");
-async function loadConfig() {
-  return parseConfig(await Bun.file(configPath).json());
-}
+import { parseArgs } from "node:util";
+import { instructions, isRole, roles } from "./config";
+import { launch, loadConfig, stop } from "./adapters";
+import { rpc } from "./hc";
+import { answer, enqueue, flush, post } from "./messages";
+import { check, merge, review } from "./quality";
+import { build, complete, ready, up } from "./scheduler";
+import { authorize, clean, identity, nameOf, project, Store, workers, type Project } from "./state";
+import { parseIssues } from "./tasks";
+import { github, tracker } from "./tracker";
+import { status, watchdog } from "./watchdog";
 
 function version(tool: string) {
-  const result = Bun.spawnSync([tool, "--version"], { cwd: root, timeout: 5000 });
+  const result = Bun.spawnSync([tool, "--version"], { timeout: 5000 });
   if (!result.success) throw new Error("Cannot run " + tool + " --version.");
   return result.stdout.toString().trim().split(/\r?\n/)[0]!;
 }
@@ -36,9 +38,9 @@ async function setup() {
   await check("fleet.config.json", async () => {
     const config = await loadConfig();
     for (const agent of new Set(Object.values(config.roles))) {
-      await check(agent, () => version(agent));
+      await check(agent, () => version(config.agents[agent]!.executable ?? agent));
     }
-    return roles.map(role => role + "=" + config.roles[role]).join(" ");
+    return roles.map((role) => role + "=" + config.roles[role]).join(" ");
   });
   for (const role of roles) {
     await check("roles/" + role + ".md", async () => {
@@ -49,36 +51,127 @@ async function setup() {
   if (failures) process.exitCode = 1;
 }
 
-function agentPath() {
-  const path = process.env.PATH ?? "";
-  if (process.platform !== "win32") return path;
-  const git = Bun.spawnSync(["git", "--exec-path"]);
-  if (!git.success) throw new Error("Cannot find Git. Check git --exec-path.");
-  return resolve(git.stdout.toString().trim(), "../../../cmd") + delimiter + path;
+async function view(p: Project) {
+  const { state } = await new Store(p.fleet).read(),
+    list = await workers(p, true);
+  const api = github(p.root),
+    tasks = parseIssues(await api.issues()).tasks;
+  console.log(api.repo, state.branch ?? "", state.spec ?? "");
+  for (const t of list) {
+    const pulse = state.pulses[t.address];
+    console.log(
+      t.name,
+      t.address,
+      status(t, state, list, Date.now()),
+      pulse ? pulse.progress + "% " + pulse.text : "",
+    );
+  }
+  console.log(
+    "Ready",
+    ready(tasks, state)
+      .map((t) => t.id)
+      .join(" ") || "none",
+  );
+  for (const j of Object.values(state.jobs))
+    console.log(
+      j.issue,
+      j.end ? "finished" : j.merged ? "merged" : "active",
+      j.review ?? "",
+      j.evidence?.passed ?? "",
+    );
+  for (const q of state.questions.filter((q) => !q.answer))
+    console.log(
+      q.id,
+      q.from,
+      q.onlyUser ? "user only" : "",
+      q.text,
+      q.why,
+      q.options.map((x, i) => i + 1 + ". " + x).join(" | "),
+    );
+  for (const m of state.queue) console.log(m.uncertain ? "Check delivery" : "Queued", m.to);
+  for (const e of state.events.slice(-5)) console.log(e.text);
 }
 
-async function start(role: Role, task: string) {
-  const config = await loadConfig();
-  const text = await instructions(role) + "\n\nTask\n" + task;
-  const name = terminalName(role);
-  const parent = process.env.HC_TERMINAL_ID;
-  const { address } = await rpc("terminal.run", {
-    name, cwd: root, parent, caller: parent, outlive_parent: true,
-    line: command(config, role), env: { PATH: agentPath() },
-    labels: { fleet: repo, role, agent: config.roles[role], task: "manual" },
-  });
-  console.log("Started", name, "(" + address + ")");
-  await deliver(address, name, text);
-  console.log("Sent the task. Check the answer with hc read " + name);
+async function run(args: string[]) {
+  const [action, first, second] = args;
+  if (action === "setup") return setup();
+  if (action === "backlog" || (action === "track" && !args.includes("--create"))) return tracker(args);
+  const p = project(),
+    store = new Store(p.fleet);
+  if (action === "view" && (!first || first === "--once")) return view(p);
+  if (action === "pulse" && first && second && args[3] === "--progress" && args[4])
+    return post(p, { kind: "pulse", step: first, text: second, progress: Number(args[4]) });
+  if (action === "report" && first) return post(p, { kind: "report", text: first });
+  if (action === "ask" && first) {
+    const { values } = parseArgs({
+      args: args.slice(2),
+      options: {
+        why: { type: "string" },
+        option: { type: "string", multiple: true },
+        "only-user": { type: "boolean" },
+      },
+    });
+    return post(p, {
+      kind: "ask",
+      text: first,
+      why: values.why ?? "",
+      options: values.option ?? [],
+      onlyUser: !!values["only-user"],
+    });
+  }
+  const actor = await identity(p);
+  if (action === "watchdog" && (!actor || actor.labels.role === "watchdog")) return watchdog(p);
+  authorize(actor);
+  if (action === "track") return tracker(args);
+  if (action === "up" && first) {
+    await up(p, first);
+    return view(p);
+  }
+  if (action === "down") return "Stopped " + (await stop(p)).join(", ");
+  if (action === "answer" && first && second) {
+    await store.update((s) => answer(s, actor, first, args.slice(2).join(" ")));
+    await flush(store, await workers(p));
+    return "Recorded " + first;
+  }
+  if (action === "send" && first && second) {
+    const list = await workers(p);
+    const short = /^[a-z0-9_-]{1,19}$/i.test(first) ? nameOf(p, first.toLowerCase()) : undefined;
+    const t = list.find((t) => t.name === first || t.name === short) ?? list.find((t) => t.address === first);
+    if (!t || t.labels.role === "watchdog") throw Error("No matching agent in this clone.");
+    await store.update((s) => {
+      s.reactions[t.address] = Date.now();
+      enqueue(s, t.address, clean(args.slice(2).join(" ")));
+    });
+    await flush(store, list);
+    return "Check delivery with hc read " + t.address;
+  }
+  if (action === "start" && first && isRole(first)) {
+    const { values, positionals } = parseArgs({
+      args: args.slice(2),
+      allowPositionals: true,
+      options: {
+        task: { type: "string" },
+        agent: { type: "string" },
+        feature: { type: "boolean" },
+      },
+    });
+    if (values.task && first === "builder") return build(p, values.task, values.agent);
+    if ((values.task || values.feature) && first === "reviewer")
+      return review(p, values.task ?? "feature", values.agent);
+    if (!values.task && !values.feature && positionals.length)
+      return launch(p, first, first, p.root, "manual", positionals.join(" "), values.agent);
+  }
+  if (action === "check" && first) return check(p, first);
+  if (action === "merge" && first) return merge(p, first);
+  if (action === "finish" && first) return complete(p, first);
+  throw Error(
+    "Use setup, track, backlog, up, start, view, pulse, ask, answer, report, send, check, merge, finish, watchdog or down.",
+  );
 }
 
 try {
-  const [action, role, ...parts] = Bun.argv.slice(2);
-  const task = parts.join(" ").trim();
-  if (action === "setup" && !role) await setup();
-  else if (action === "start" && role && isRole(role) && task) await start(role, task);
-  else if (action && ["track","backlog","finish"].includes(action)) console.log(await tracker(Bun.argv.slice(2)));
-  else throw new Error("Use bun fleet setup, start, backlog, track or finish.");
+  const result = await run(Bun.argv.slice(2));
+  if (result) console.log(result);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
