@@ -1,8 +1,15 @@
 # Home software factory
 
-This checkout runs coding agents through herdr-core. The [Factory panel](herdr/README.md)
-adds resource usage, GitHub results, schedules and recent commits to Herdr. The [project spec](specs/001-fleet/spec.md)
-records the decisions that override the original starter prompts.
+This is my adaptation of the [Software Factory starter](https://github.com/EvgeniiRay/software-factory)
+by [EvgeniiRay](https://github.com/EvgeniiRay). The original commits and [MIT license](LICENSE) are preserved.
+
+I use one factory across my repositories. Codex and Antigravity work in separate Git worktrees
+through herdr-core. Each project keeps its own GitHub Issues and test commands. The
+[Factory panel](herdr/README.md) shows questions, checks, recovery alerts and resource usage.
+
+This is the first working version. I'll keep adapting it as I use it on real projects.
+The [factory spec](specs/001-fleet/spec.md) records the current design decisions.
+The [issue tracker](https://github.com/Kepard/software-factory/issues) covers changes to the factory itself.
 
 ## Before you start
 
@@ -115,10 +122,17 @@ These are the original setup instructions. Once the factory is installed, use th
 | 6 | [Build your first feature](prompts/6-build-your-first-feature.md) | Real work. From here you type one sentence: "I want ..." |
 | 7 | [Show the fleet](prompts/7-show-the-fleet.md) | A demo: different agents build a small app together, ask you a question and recover from a crash |
 
-## The skills
+## Skills
 
-`.agents/skills/` has `fleet`, which runs the whole workflow with `spec-it`, `grill` and `plan`, plus copies of [`humanizer`](https://github.com/blader/humanizer) and
-[`asd-ste100`](https://github.com/danyuchn/asd-ste100-skill) under their own MIT licenses.
+I maintain my shared coding skills in [Kepard/kstack](https://github.com/Kepard/kstack).
+Its [manifest](https://github.com/Kepard/kstack/blob/main/stack.json) lists external skills
+and their upstream sources. See the [sync instructions](https://github.com/Kepard/kstack#usage)
+to install or update them.
+
+The factory keeps its project-specific workflow in [`.agents/skills/`](.agents/skills/).
+`fleet` coordinates `spec-it`, `grill` and `plan`. The bundled copies of
+[`humanizer`](https://github.com/blader/humanizer) and
+[`asd-ste100`](https://github.com/danyuchn/asd-ste100-skill) retain their own MIT licenses.
 
 ## Good to know
 
