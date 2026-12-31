@@ -52,8 +52,10 @@ export default class FactoryBar extends View {
     this.key = key;
     const generation = ++this.generation;
     if (!names.length) {
+      const wasConnected = this.offline || this.feed.versions;
       this.feed = {};
       this.offline = false;
+      if (wasConnected && dock() && !dock().hidden) run("factory-panel.changed");
       return;
     }
     cx.spawn(async (cx) => {
@@ -112,6 +114,25 @@ export default class FactoryBar extends View {
         .child(svg("mods/workspace-chrome/panel-right.svg").size(13))
         .child(label);
     };
+    const notice = (section, glyph, label, color) =>
+      h_flex()
+        .id("factory-" + section)
+        .h(22)
+        .px(7)
+        .gap(5)
+        .rounded(6)
+        .items_center()
+        .text_color(color)
+        .bg(color + "1c")
+        .hover((el) => el.bg(color + "30"))
+        .cursor_pointer()
+        .on_click(() => {
+          run("layout.show", { id: "factory-dock" });
+          run("factory-panel." + section);
+        })
+        .child(svg("mods/workspace-chrome/" + glyph + ".svg").size(13))
+        .child(label);
+    const { pending, incidents } = this.feed;
     return h_flex()
       .size_full()
       .items_center()
@@ -123,25 +144,19 @@ export default class FactoryBar extends View {
       .text_color(t.muted)
       .bg(t.chrome)
       .child(button("factory-dashboard", "Factory", "Ctrl Alt F"))
-      .when(!!this.feed.pending || !!this.feed.incidents || this.offline, (el) =>
+      .when(this.offline, (el) => el.child(notice("alerts", "monitor", "Fleet offline", t.blocked)))
+      .when(!this.offline && !!pending, (el) =>
         el.child(
-          div()
-            .id("factory-questions")
-            .px(8)
-            .text_color(t.blocked)
-            .cursor_pointer()
-            .on_click(() => {
-              run("layout.show", { id: "factory-dock" });
-              run(this.feed.pending ? "factory-panel.questions" : "factory-panel.alerts");
-            })
-            .child(
-              this.offline
-                ? "Fleet stale"
-                : this.feed.pending
-                  ? this.feed.pending + (this.feed.pending === 1 ? " question" : " questions")
-                  : this.feed.incidents + " alerts",
-            ),
+          notice(
+            "questions",
+            "square-pen",
+            pending + (pending === 1 ? " question" : " questions"),
+            t.blocked,
+          ),
         ),
+      )
+      .when(!this.offline && !!incidents, (el) =>
+        el.child(notice("alerts", "monitor", incidents + (incidents === 1 ? " alert" : " alerts"), t.ansi1)),
       )
       .when(waiting.length > 0, (el) =>
         el.child(div().flex_1()).child(
@@ -151,7 +166,7 @@ export default class FactoryBar extends View {
             .cursor_pointer()
             .px(8)
             .on_click(() => run("terminal.peek", { terminal: waiting[0].address }))
-            .child(waiting.length + " need attention"),
+            .child(waiting.length === 1 ? "1 needs attention" : waiting.length + " need attention"),
         ),
       );
   }

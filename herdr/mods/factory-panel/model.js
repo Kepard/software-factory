@@ -162,3 +162,38 @@ export function quotaLabel(name, label, group) {
   const models = group?.replace(/ models$/i, "").replace(/ and /g, " + ");
   return [name.replace(" · shared quota", ""), models, window].filter(Boolean).join(" · ");
 }
+
+export function meterPercent(value) {
+  const number = parseFloat(value);
+  return Number.isFinite(number) ? Math.min(100, Math.max(0, number)) : 0;
+}
+
+export function statusTone(value) {
+  if (/failure|error|changes.requested|failed|outdated|crashed|timed.out|rejected/i.test(value))
+    return "ansi1";
+  if (/held|blocked|stalled|needs|required|question|asks you|unfinished|unattended|unavailable/i.test(value))
+    return "blocked";
+  if (/success|approved|passed|finished|ready|merged|watchdog on/i.test(value)) return "done";
+  if (/pending|in.progress|queued|running/i.test(value)) return "working";
+  return "muted";
+}
+
+export function fleetSummary(projects, stale) {
+  const jobs = projects?.reduce((sum, p) => sum + p.jobs.length, 0) || 0;
+  const count = jobs ? jobs + (jobs === 1 ? " task" : " tasks") : "";
+  if (stale || !projects) {
+    const note = stale ? (projects ? "Stale" : "Unavailable") : "Loading…";
+    const tone = stale ? "blocked" : "muted";
+    return { questions: note, alerts: note, questionsTone: tone, alertsTone: tone, jobs: count };
+  }
+  const rows = projects.flatMap((p) => p.questions);
+  const open = rows.filter((q) => !q.answer).length;
+  const online = projects.filter((p) => p.watchdog).length;
+  return {
+    questions: open ? open + " open" : rows.length ? rows.length + " answered" : "None open",
+    questionsTone: open ? "blocked" : "muted",
+    alerts: online ? (online > 1 ? online + " watchdogs on" : "Watchdog on") : "Watchdog off",
+    alertsTone: online ? "done" : "muted",
+    jobs: count,
+  };
+}

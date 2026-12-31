@@ -9,6 +9,9 @@ import {
   refreshIntervals,
   sessionStats,
   quotaLabel,
+  fleetSummary,
+  meterPercent,
+  statusTone,
 } from "./model.js";
 import { countdown } from "./countdown.js";
 import { div, View, svg } from "gpui-kit";
@@ -111,8 +114,8 @@ function button(id, title, action, color) {
   const t = theme();
   return h_flex()
     .id(id)
-    .px(8)
-    .h(25)
+    .px(6)
+    .h(26)
     .items_center()
     .text_color(color || t.muted)
     .rounded(6)
@@ -122,11 +125,32 @@ function button(id, title, action, color) {
     .child(title);
 }
 
-function tone(t, value) {
-  if (/failure|error|changes.requested|failed|outdated|crashed/i.test(value)) return t.ansi1;
-  if (/success|approved|passed|finished|ready|merged/i.test(value)) return t.done;
-  if (/held|blocked|stalled|needs|question|asks you/i.test(value)) return t.blocked;
-  return t.muted;
+function badge(label, color) {
+  return h_flex()
+    .flex_none()
+    .items_center()
+    .rounded(5)
+    .h(19)
+    .px(6)
+    .text_size(11.5)
+    .font_medium()
+    .bg(color + "1c")
+    .text_color(color)
+    .child(label);
+}
+
+function meter(value, color, track) {
+  return div()
+    .h(5)
+    .rounded(3)
+    .bg(track)
+    .child(
+      div()
+        .h(5)
+        .rounded(3)
+        .w(meterPercent(value) + "%")
+        .bg(color),
+    );
 }
 
 export default class FactoryPanel extends View {
@@ -148,7 +172,7 @@ export default class FactoryPanel extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const action = await nextCommand();
-        if (action === "offline") this.stale = true;
+        if (action === "offline" && !this.demo) this.stale = true;
         if (action === "changed") this.sync(cx);
         if (action === "live") {
           this.demo = false;
@@ -360,7 +384,7 @@ export default class FactoryPanel extends View {
     const row = h_flex()
       .id("row-" + id)
       .min_w(0)
-      .h(22)
+      .h(24)
       .flex_none()
       .items_center()
       .px(8)
@@ -368,45 +392,51 @@ export default class FactoryPanel extends View {
       .rounded(6)
       .hover((s) => s.bg(t.hover));
     if (options.action) row.cursor_pointer().on_click(options.action);
-    if (options.tip) row.tooltip(options.tip);
+    if (options.glyph) row.child(icon(options.glyph, 13).text_color(options.prefixColor));
     if (options.prefix)
       row.child(
         div()
           .flex_none()
           .text_size(11.5)
-          .text_color(options.prefixColor || t.dim)
+          .text_color(options.prefixColor || t.muted)
           .child(options.prefix),
       );
     row.child(this.text(id, label, options.ink || t.foreground, options.size));
     if (value) {
-      const color = options.color || tone(t, value);
+      const color = options.color || t[statusTone(value)];
       if (options.long) row.child(this.text(id + "-value", value, color, 11.5).max_w("46%"));
-      else row.child(div().flex_none().text_size(11.5).text_color(color).child(value));
+      else if (options.badge) row.child(badge(value, color));
+      else row.child(div().flex_none().text_size(12).text_color(color).child(value));
     }
     return row;
   }
 
-  heading(id, title, glyph, note, color) {
+  heading(title, glyph, note, color) {
     const t = this.colors;
     return h_flex()
-      .h(28)
+      .h(34)
       .flex_none()
       .px(8)
       .items_center()
-      .gap(6)
-      .text_color(t.dim)
-      .font_medium()
-      .text_size(11.5)
-      .child(icon(glyph, 13))
-      .child(div().flex_none().child(title))
-      .child(div().flex_1())
-      .when(!!note, (el) =>
-        el.child(
-          div()
-            .text_color(color || t.dim)
-            .child(note),
-        ),
-      );
+      .gap(7)
+      .text_color(t.foreground)
+      .font_semibold()
+      .text_size(13)
+      .child(icon(glyph, 15).text_color(t.accent))
+      .child(div().flex_1().min_w(0).truncate().child(title))
+      .when(!!note, (el) => el.child(badge(note, color)));
+  }
+
+  card(color) {
+    return v_flex()
+      .flex_none()
+      .min_w(0)
+      .rounded(7)
+      .bg(this.colors.surface)
+      .border_l(3)
+      .border_color(color)
+      .py(4)
+      .mb(5);
   }
 
   question(q) {
@@ -417,25 +447,24 @@ export default class FactoryPanel extends View {
       this.handle.focus();
       cx.notify();
     };
-    const box = v_flex()
+    const box = this.card(q.answer ? t.border : q.onlyUser ? t.blocked : t.accent)
       .id("question-" + key)
-      .flex_none()
-      .rounded(7)
-      .pb(3)
       .when(this.selected === key && this.handle.is_focused(), (el) => el.bg(t.selected));
     box
       .child(
         this.row(key + "-title", join(q.repo, q.id, q.from), questionStatus(q), {
           ink: t.muted,
-          size: 11.5,
+          size: 12,
+          badge: true,
           action: select,
         }),
       )
       .child(
-        this.row(key + "-question", q.text, this.demo ? "" : "Focus ↗", {
+        this.row(key + "-question", q.text, this.demo ? "" : "Focus", {
           action: this.demo ? select : () => this.focus(q.address),
-          color: t.muted,
-        }),
+          color: t.accent,
+          size: 13,
+        }).font_medium(),
       );
     if (q.why) box.child(this.row(key + "-why", q.why, "", { ink: t.muted, size: 11.5 }));
     if (q.answer)
@@ -454,6 +483,8 @@ export default class FactoryPanel extends View {
         box.child(
           this.row(key + "-option-" + i, option, i ? "" : "Recommended", {
             prefix: String(i + 1),
+            prefixColor: t.accent,
+            badge: true,
             color: t.accent,
             action: (_, cx) => this.submit(q, String(i + 1), cx),
           }),
@@ -489,25 +520,37 @@ export default class FactoryPanel extends View {
       for (const j of p.jobs) {
         const key = p.fleet + "-" + j.id;
         const focus = !this.demo && j.address ? () => this.focus(j.address) : undefined;
-        box.child(this.row(key, join(j.issue, j.agent), j.status, { action: focus }));
-        if (j.pulse)
-          box.child(
+        const color = t[statusTone(j.status)];
+        const card = this.card(color);
+        card.child(
+          this.row(key, join(j.issue, j.agent), j.status, { action: focus, badge: true }).font_medium(),
+        );
+        if (j.pulse) {
+          card.child(
             this.row(key + "-pulse", join(j.pulse.step, j.pulse.text), j.pulse.progress + "%", {
               color: t.accent,
             }),
           );
-        if (j.report) box.child(this.row(key + "-report", j.report, "", { prefix: "Report", size: 12 }));
+          card.child(meter(j.pulse.progress, t.accent, t.border).mx(8).mt(2).mb(4));
+        }
+        if (j.report) card.child(this.row(key + "-report", j.report, "", { prefix: "Report", size: 12 }));
         if (j.verdict)
-          box.child(this.row(key + "-review", j.verdict, j.head, { prefix: "Review", size: 12 }));
+          card.child(this.row(key + "-review", j.verdict, j.head, { prefix: "Review", size: 12 }));
         for (const [i, c] of j.checks.entries())
-          box.child(
+          card.child(
             this.row(
               key + "-check-" + i,
               c.name,
               c.passed === null ? "Not run" : c.passed ? "Passed" : "Failed",
-              { size: 12, ink: t.muted },
+              {
+                size: 12,
+                ink: t.muted,
+                glyph: c.passed === null ? "minus" : c.passed ? "check" : "x",
+                prefixColor: c.passed === null ? t.muted : c.passed ? t.done : t.ansi1,
+              },
             ),
           );
+        box.child(card);
       }
   }
 
@@ -523,6 +566,7 @@ export default class FactoryPanel extends View {
         box.child(
           this.row("alert-" + p.fleet + a.address, a.name, a.condition, {
             action: () => this.focus(a.address),
+            badge: true,
           }),
         );
       }
@@ -570,7 +614,28 @@ export default class FactoryPanel extends View {
     const [label, value, note, reset] = row;
     if (group.title === "Sessions") {
       const [tokens, process] = sessionStats(value, note);
-      box.child(this.row(id, label, join(tokens, process), { tip: join(value, note), size: 12 }));
+      const stats = join(
+        tokens === "No token data" ? "N/A tok" : tokens,
+        process?.replace(" MB  ", "MB  ").replace("Process usage unavailable", "CPU & RAM N/A"),
+      );
+      box.child(
+        h_flex()
+          .id("session-" + id)
+          .h(24)
+          .px(8)
+          .gap(6)
+          .items_center()
+          .rounded(5)
+          .hover((el) => el.bg(t.hover))
+          .tooltip(join(label, value, note))
+          .child(this.text(id, label, t.foreground, 12.5))
+          .child(
+            this.text(id + "-stats", stats, t.muted, 11.5)
+              .flex_none()
+              .w("66%")
+              .max_w(210),
+          ),
+      );
       return;
     }
     const name = group.title.replace(" · shared quota", "");
@@ -580,40 +645,40 @@ export default class FactoryPanel extends View {
     }
     const time = countdown(reset).replace(/^Resets in /, "");
     const text = quotaLabel(name, label, note);
+    const low = meterPercent(value) < 15;
     const line = h_flex()
       .id("quota-" + id)
       .flex_none()
-      .h(22)
+      .h(24)
       .gap(7)
       .px(8)
       .rounded(6)
       .items_center()
       .hover((s) => s.bg(t.hover));
+    // Keep the gauge and remaining percentage anchored when labels or reset times change.
     line
-      .child(this.text(id, text, t.foreground, 12))
+      .child(
+        meter(value, low ? t.blocked : t.accent, t.border)
+          .w(40)
+          .flex_none(),
+      )
       .child(
         div()
           .flex_none()
-          .w(33)
-          .h(3)
-          .rounded(2)
-          .bg(t.border)
-          .child(
-            div()
-              .h(3)
-              .rounded(2)
-              .w(Math.max(0, Math.min(100, parseInt(value))) + "%")
-              .bg(parseInt(value) < 15 ? t.blocked : t.accent),
-          ),
+          .w(56)
+          .whitespace_nowrap()
+          .text_size(12)
+          .text_color(low ? t.blocked : t.foreground)
+          .child(value),
       )
-      .child(div().flex_none().text_size(11.5).text_color(t.muted).child(value))
+      .child(this.text(id, text, t.foreground, 12))
       .when(!!time, (el) =>
         el.child(
           h_flex()
             .gap(4)
             .items_center()
             .flex_none()
-            .text_color(t.dim)
+            .text_color(t.muted)
             .text_size(11.5)
             .child(icon("clock", 11))
             .child(time),
@@ -656,7 +721,12 @@ export default class FactoryPanel extends View {
           );
         } else {
           const text = id === "quality" && note?.includes("#") ? join(note, label) : join(label, note);
-          box.child(this.row(key, text, value, { long: value?.length > 16 }));
+          box.child(
+            this.row(key, text, value, {
+              long: value?.length > 16,
+              badge: id === "quality" && statusTone(value) !== "muted",
+            }),
+          );
         }
       }
     }
@@ -664,33 +734,26 @@ export default class FactoryPanel extends View {
 
   resources(resource) {
     const t = this.colors;
-    const meters = h_flex().flex_none().gap(14).px(8).h(38).items_center();
+    const meters = h_flex().flex_none().gap(14).px(10).h(50).items_center().rounded(8).bg(t.surface);
     for (const [i, label] of ["CPU", "RAM", "Disk"].entries()) {
       const [, value, note] = resource?.data?.[i] || [];
+      const color = resource?.error ? t.muted : meterPercent(value) >= 90 ? t.blocked : t.accent;
       meters.child(
         v_flex()
           .flex_1()
-          .gap(5)
+          .gap(6)
           .child(
             h_flex()
               .items_center()
-              .text_size(11.5)
+              .text_size(12)
               .child(div().flex_1().text_color(t.muted).child(label))
-              .child(div().child(value || "—")),
-          )
-          .child(
-            div()
-              .h(3)
-              .rounded(2)
-              .bg(t.border)
               .child(
                 div()
-                  .h(3)
-                  .rounded(2)
-                  .w(value || "0%")
-                  .bg(parseInt(value) >= 90 ? t.blocked : t.accent),
+                  .font_semibold()
+                  .child(value || "—"),
               ),
           )
+          .child(meter(value, color, t.border))
           .when(!!note, (el) => el.tooltip(note)),
       );
     }
@@ -699,12 +762,12 @@ export default class FactoryPanel extends View {
 
   header(t) {
     const head = h_flex()
-      .h(38)
+      .h(42)
       .flex_none()
       .items_center()
-      .px(12)
-      .gap(3)
-      .child(div().pl(4).flex_1().font_medium().child("Factory"));
+      .px(8)
+      .gap(2)
+      .child(div().pl(4).flex_1().font_semibold().text_size(15).child("Factory"));
     if (this.demo)
       head.child(button("exit-demo", "Demo · Return to live", () => run("factory-panel.live"), t.accent));
     else
@@ -724,7 +787,7 @@ export default class FactoryPanel extends View {
               this.scroll.scroll_to_item(0);
               cx.notify();
             },
-            active ? t.foreground : t.muted,
+            active ? t.accent : t.muted,
           )
             .text_size(11.5)
             .bg(active ? t.selected : t.chrome),
@@ -748,9 +811,10 @@ export default class FactoryPanel extends View {
       this.last = null;
       this.hover = null;
     }
-    this.projects = this.demo ? this.sample : this.live[ctx.key] || [];
+    const snapshot = this.demo ? this.sample : this.live[ctx.key];
+    this.projects = snapshot || [];
     this.rows = questions(this.projects);
-    const open = this.rows.filter((q) => !q.answer).length;
+    const summary = fleetSummary(snapshot, this.stale);
     if (!checking() && visible() && ctx.key !== this.last) {
       this.last = ctx.key;
       this.refresh(cx, false);
@@ -777,13 +841,10 @@ export default class FactoryPanel extends View {
       const data = slot(id);
       const n = (data?.data || []).reduce((total, group) => total + group.rows.length, 0);
       let note = "",
-        color = t.dim;
-      if (id === "questions") {
-        note = open ? open + " open" : this.rows.length ? this.rows.length + " answered" : "None open";
-        if (open) color = t.blocked;
-      } else if (id === "alerts") {
-        const online = this.projects.filter((p) => p.watchdog).length;
-        note = online ? (this.all ? online + " watchdogs on" : "Watchdog on") : "Watchdog off";
+        color = t.muted;
+      if (id === "questions" || id === "alerts") {
+        note = summary[id];
+        color = t[summary[id + "Tone"]];
       } else if (!this.demo) {
         if (!data) note = "Loading…";
         else if (data.error) {
@@ -793,8 +854,9 @@ export default class FactoryPanel extends View {
           note = id === "quality" ? "No CI or PRs" : id === "cron" ? "None scheduled" : "None";
         else if (id === "commits" || id === "github") note = n ? String(n) : "";
       }
+      if (id === "quality" && summary.jobs && !data?.error && (this.demo || data)) note = summary.jobs;
       body.child(
-        this.heading(id, title, glyph, note, color).when(at > 0, (el) =>
+        this.heading(title, glyph, note, color).when(at > 0, (el) =>
           el.mt(4).border_t(1).border_color(t.border),
         ),
       );
@@ -843,7 +905,7 @@ export default class FactoryPanel extends View {
             .px(16)
             .text_size(12)
             .text_color(t.blocked)
-            .child(this.stale ? "Fleet offline · showing last update" : "Resource readings unavailable"),
+            .child(this.stale ? "Fleet offline" : "Resource readings unavailable"),
         ),
       )
       .child(body);

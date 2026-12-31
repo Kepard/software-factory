@@ -8,14 +8,17 @@ The label moves left and returns to the beginning when you move the pointer away
 
 - **Questions** shows open questions and recent answers. Click an option to send it.
   The first option is the recommendation. Choose **Type an answer** for free text. **Focus** opens the existing agent.
-  The bar counts questions reserved for you. Answers from the lead stay visible for 24 hours and you can change them.
+  The bottom bar shows separate counts for questions reserved for you and watchdog incidents.
+  Click either count to jump to its section. Answers from the lead stay visible for 24 hours and you can change them.
   If a terminal is blocked, resolve its dialog yourself. The watchdog retries the queued answer.
 - **Quality & CI** shows task progress, reports, reviews, revisions and GitHub checks.
-  Checks skipped after a failure show **Not run**. Click a live task to focus its terminal.
+  Each task groups its progress bar, review and check results. Checks skipped after a failure show **Not run**.
+  Click a live task to focus its terminal.
 - **Issues & pull requests** groups the backlog and GitHub results by repository. **Schedules** shows workflow
   runs and the next scheduled time in UTC. **Commits** shows the eight latest local commits.
 - **Alerts & recovery** shows watchdog incidents, cleared alerts and restart attempts. Only the lead decides on recovery.
-- **Agent usage** shows process metrics and token counts in one row per session. A clock marks the time until a quota resets.
+- **Agent usage** shows process metrics and token counts in one row per session.
+  Quota bars and remaining percentages line up on the left. A clock marks the time until a quota resets.
   Missing readings appear as unavailable. Refresh retries a failed request while preserving earlier data.
 
 ## Try the panel
