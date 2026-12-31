@@ -1,6 +1,7 @@
 # Herdr Factory panel
 
 Open **Factory** in the bottom bar, press **Ctrl+Alt+F**, or run `bun fleet view`.
+Drag the panel’s left edge to change its width from 300 to 600 pixels. Herdr remembers the width.
 Use **Current** for the focused checkout or **All local** for local spaces and fleet worktrees.
 Herdr's Spaces and Agents lists still handle navigation. All sections appear together, including individual checks.
 Scroll down for longer lists. Hover over a shortened label to read it from start to finish.

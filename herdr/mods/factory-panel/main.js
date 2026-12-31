@@ -50,11 +50,16 @@ const icon = (name, size = 14) =>
     .flex_none();
 const join = (...parts) => parts.filter(Boolean).join(" · ");
 
+function dock(node = layout()) {
+  if (node?.id === "factory-dock") return node;
+  for (const child of node?.children ?? []) {
+    const found = dock(child);
+    if (found) return found;
+  }
+}
+
 function visible() {
-  const panel = layout()
-    ?.children?.find((n) => n.id === "work")
-    ?.children?.find((n) => n.id === "work-body")
-    ?.children?.find((n) => n.id === "factory-dock");
+  const panel = dock();
   return window()?.visible !== false && panel && !panel.hidden;
 }
 

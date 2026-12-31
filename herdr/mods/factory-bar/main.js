@@ -14,11 +14,12 @@ import {
   window,
 } from "herdr";
 
-function dock() {
-  return layout()
-    ?.children?.find((x) => x.id === "work")
-    ?.children?.find((x) => x.id === "work-body")
-    ?.children?.find((x) => x.id === "factory-dock");
+function dock(node = layout()) {
+  if (node?.id === "factory-dock") return node;
+  for (const child of node?.children ?? []) {
+    const found = dock(child);
+    if (found) return found;
+  }
 }
 
 export default class FactoryBar extends View {

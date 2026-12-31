@@ -197,7 +197,15 @@ test("a fresh profile restores the layout and runs the standalone helper", () =>
     expect(install().exitCode).toBe(0);
     expect(install().stdout.toString()).toContain("Installed 0 changed files");
     const layout = readFileSync(join(dir, "layouts/custom.json"), "utf8");
-    expect(layout).toContain("factory-panel");
+    const work = JSON.parse(layout).children.find((node: any) => node.id === "work");
+    const body = work.children.find((node: any) => node.id === "work-body");
+    const split = body.children.find((node: any) => node.id === "factory-split");
+    expect(body.resizable).toBe(false);
+    expect(split).toMatchObject({ type: "row", resizable: true, divider: { hover: "accent" } });
+    expect(split.children.map((node: any) => node.id)).toEqual(["sheet", "factory-dock"]);
+    expect(split.children[1]).toMatchObject({
+      content: { mod: "factory-panel" }, size: { px: 366 }, min: 300, max: 600,
+    });
     expect(layout).not.toMatch(/agent-diagram|side-chat/);
     const cmd = Bun.spawnSync(
       [
