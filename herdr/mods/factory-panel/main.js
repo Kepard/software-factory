@@ -13,7 +13,7 @@ import {
   meterPercent,
   statusTone,
 } from "./model.js";
-import { countdown } from "./countdown.js";
+import { countdown, localStamp } from "./countdown.js";
 import { div, View, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import {
@@ -575,7 +575,7 @@ export default class FactoryPanel extends View {
           this.row(
             "event-" + p.fleet + i,
             e.text,
-            new Date(e.at).toISOString().slice(5, 16).replace("T", " ") + " UTC",
+            localStamp(e.at),
             { size: 12, ink: t.muted },
           ),
         );
@@ -655,22 +655,9 @@ export default class FactoryPanel extends View {
       .rounded(6)
       .items_center()
       .hover((s) => s.bg(t.hover));
-    // Keep the gauge and remaining percentage anchored when labels or reset times change.
+    // The label absorbs width changes so both quota columns stay at the right edge.
+    if (time) line.tooltip(join(text, "Reset " + localStamp(reset)));
     line
-      .child(
-        meter(value, low ? t.blocked : t.accent, t.border)
-          .w(40)
-          .flex_none(),
-      )
-      .child(
-        div()
-          .flex_none()
-          .w(56)
-          .whitespace_nowrap()
-          .text_size(12)
-          .text_color(low ? t.blocked : t.foreground)
-          .child(value),
-      )
       .child(this.text(id, text, t.foreground, 12))
       .when(!!time, (el) =>
         el.child(
@@ -683,6 +670,21 @@ export default class FactoryPanel extends View {
             .child(icon("clock", 11))
             .child(time),
         ),
+      )
+      .child(
+        meter(value, low ? t.blocked : t.accent, t.border)
+          .w(40)
+          .flex_none(),
+      )
+      .child(
+        div()
+          .flex_none()
+          .w(56)
+          .text_right()
+          .whitespace_nowrap()
+          .text_size(12)
+          .text_color(low ? t.blocked : t.foreground)
+          .child(value),
       );
     box.child(line);
   }

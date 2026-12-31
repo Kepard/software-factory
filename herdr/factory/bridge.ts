@@ -2,6 +2,7 @@ import { cpus, totalmem, freemem, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { existsSync, readFileSync, readdirSync, statfsSync, lstatSync } from "node:fs";
 import { adapters, descendants, output, processTable, type Row, type Agent } from "./adapters";
+import { localStamp } from "../mods/factory-panel/countdown.js";
 import { listen, live, reply, projects } from "./live";
 import { github } from "../../fleet/tracker";
 import { backlog, parseIssues, type Issue } from "../../fleet/tasks";
@@ -14,7 +15,6 @@ export function repository(url: string) {
 
 const fmt = (n: number) => Math.round(n / 1024 ** 3 * 10) / 10 + " GB";
 const pct = (n: number) => Math.round(100*n) + "%";
-const stamp = (s: string) => new Date(s).toISOString().slice(5,16).replace("T"," ") + " UTC";
 const git = (cwd: string, ...args: string[]) => output(["git","--no-optional-locks",...args],cwd);
 const gh = async (repo: string, args: string[]) => JSON.parse(await output(["gh", ...args, "-R", repo], tmpdir()));
 const simple = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0,200);
@@ -68,14 +68,14 @@ async function usage(agents: Agent[]): Promise<Group[]> {
   return [{ title:"Sessions", rows },...accounts];
 }
 
-export function schedules(source: string, file: string) {
+export function schedules(source: string, file: string, now = Date.now()) {
   const workflow = Bun.YAML.parse(source) as any;
   const rows: Row[] = [];
   for (const entry of workflow?.on?.schedule ?? []) {
     if (typeof entry.cron !== "string") continue;
     const zone = entry.timezone || "UTC";
-    const next = Bun.cron.parse(entry.cron,Date.now(),{tz:zone});
-    rows.push([simple(String(workflow.name || file)),simple(entry.cron), next ? "Next " + stamp(next.toISOString()) : "Next run unavailable"]);
+    const next = Bun.cron.parse(entry.cron,now,{tz:zone});
+    rows.push([simple(String(workflow.name || file)),simple(entry.cron), next ? "Next " + localStamp(next.getTime()) : "Next run unavailable"]);
   }
   return rows;
 }
@@ -113,16 +113,16 @@ async function project(root: string, section: string): Promise<Group[]> {
     catch { return { title,rows:[],error:true }; }
   };
   if (section === "commits") return [await group("Recent commits",async () => {
-    const log = await git(root,"log","-8","--format=%h%x09%cs%x09%s");
+    const log = await git(root,"log","-8","--format=%h%x09%ct%x09%s");
     return log.split("\n").map(line => {
-      const [hash,date,...subject] = line.split("\t");
-      return [simple(subject.join(" ")),hash!,date!] as Row;
+      const [hash,seconds,...subject] = line.split("\t");
+      return [simple(subject.join(" ")),hash!,localStamp(Number(seconds) * 1000)] as Row;
     });
   })];
   const runs = async (scheduled = false):Promise<Row[]> => {
     const data = await gh(repo!,["run","list","--limit","6","--json","displayTitle,status,conclusion,createdAt,workflowName,event",
       ...(scheduled ? ["--event","schedule"] : [])]);
-    return data.map((r:any) => [simple(r.workflowName || r.displayTitle),r.conclusion || r.status,stamp(r.createdAt)]);
+    return data.map((r:any) => [simple(r.workflowName || r.displayTitle),r.conclusion || r.status,localStamp(r.createdAt)]);
   };
   if (section === "cron") {
     const local = await group("Schedules",async () => cron(root));

@@ -140,10 +140,8 @@ test("quality distinguishes a failure, skipped checks, stale evidence and comple
   expect(present(s, [], 100).jobs[0]?.status).toBe("Finished");
 });
 
-test("UTC schedules ignore the host timezone and empty workflows have no scheduled runs", () => {
+test("empty workflows have no scheduled runs and failed reads retain earlier rows", () => {
   expect(schedules("name: Tests\non: push", "one")).toHaveLength(0);
-  const rows = schedules("name: Nightly\non:\n  schedule:\n    - cron: '0 2 * * *'", "one");
-  expect(rows[0]?.[2]).toEndWith("02:00 UTC");
   const old = [{ title: "project · CI", rows: [["unit", "success"]] }];
   expect(retainGroups([{ title: old[0]!.title, error: true, rows: [] }], old)[0]).toEqual({
     ...old[0],
@@ -215,4 +213,30 @@ test("a fresh profile restores the layout and runs the standalone helper", () =>
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("workflow schedules keep their own zone and display the computer's local date and time", () => {
+  const script = `
+    import { schedules } from "./factory/bridge";
+    import { localStamp } from "./mods/factory-panel/countdown.js";
+    const source = "on: { schedule: [{ cron: '0 2 * * *' }, { cron: '0 2 * * *', timezone: 'Asia/Tokyo' }] }";
+    const rows = ["2026-01-15T00:00:00Z", "2026-07-15T00:00:00Z"].flatMap(start =>
+      schedules(source, "nightly", Date.parse(start)).map(row => row[2])
+    );
+    console.log(JSON.stringify([...rows, localStamp("2026-12-31T23:30:00Z")]));
+  `;
+  const run = (tz: string) => {
+    const result = Bun.spawnSync([process.execPath, "-e", script], {
+      cwd: import.meta.dir,
+      env: { ...process.env, TZ: tz },
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return JSON.parse(result.stdout.toString());
+  };
+  expect(run("Europe/Paris")).toEqual([
+    "Next 01-15 03:00", "Next 01-15 18:00", "Next 07-15 04:00", "Next 07-15 19:00", "01-01 00:30",
+  ]);
+  expect(run("America/New_York")).toEqual([
+    "Next 01-14 21:00", "Next 01-15 12:00", "Next 07-14 22:00", "Next 07-15 13:00", "12-31 18:30",
+  ]);
 });

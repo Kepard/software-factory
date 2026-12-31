@@ -15,10 +15,12 @@ The label moves left and returns to the beginning when you move the pointer away
   Each task groups its progress bar, review and check results. Checks skipped after a failure show **Not run**.
   Click a live task to focus its terminal.
 - **Issues & pull requests** groups the backlog and GitHub results by repository. **Schedules** shows workflow
-  runs and the next scheduled time in UTC. **Commits** shows the eight latest local commits.
+  runs and the next scheduled time. **Commits** shows the eight latest local commits.
+  Times use your computer’s time zone. Each workflow keeps its configured schedule.
 - **Alerts & recovery** shows watchdog incidents, cleared alerts and restart attempts. Only the lead decides on recovery.
 - **Agent usage** shows process metrics and token counts in one row per session.
-  Quota bars and remaining percentages line up on the left. A clock marks the time until a quota resets.
+  Quota bars and remaining percentages line up on the right. The clock shows the time until a quota resets.
+  Hover over a quota to see the local reset time.
   Missing readings appear as unavailable. Refresh retries a failed request while preserving earlier data.
 
 ## Try the panel

@@ -63,9 +63,9 @@ export function demo() {
           id: "Q2",
           from: "T003",
           address: "t3",
-          text: "Which clock?",
-          options: ["UTC", "Local"],
-          answer: { text: "UTC", by: "rule" },
+          text: "Which time format?",
+          options: ["24-hour", "12-hour"],
+          answer: { text: "24-hour", by: "rule" },
         },
       ],
       jobs: [
