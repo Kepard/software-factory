@@ -1,19 +1,23 @@
 {
+  "machines": ["kepard-agents", "kepard-pc"],
   "roles": {
-    "lead": "codex",
+    "lead": "codex-high",
     "builder": "codex",
     "reviewer": "codex",
     "critic": "codex"
   },
   "agents": {
     "codex": {
-      "start": "codex --no-daemon -c check_for_update_on_startup=false --sandbox workspace-write",
-      "readOnly": "codex --no-daemon -c check_for_update_on_startup=false --sandbox read-only"
+      "start": "codex --no-daemon -c check_for_update_on_startup=false -c model_reasoning_effort=medium --sandbox workspace-write",
+      "readOnly": "codex --no-daemon -c check_for_update_on_startup=false -c model_reasoning_effort=high --sandbox read-only"
+    },
+    "codex-high": {
+      "executable": "codex",
+      "start": "codex --no-daemon -c check_for_update_on_startup=false -c model_reasoning_effort=high --sandbox workspace-write"
     },
     "antigravity": {
       "executable": "agy",
-      "start": "agy --sandbox --no-server"
+      "start": "agy --sandbox --mode auto --no-server"
     }
-  },
-  "stalledMinutes": 15
+  }
 }

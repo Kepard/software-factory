@@ -2,38 +2,32 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { demo, fleetSummary, meterPercent, statusTone } from "./mods/factory-panel/model.js";
+import { demo, duration, meterPercent, statusTone, taskMeta } from "./mods/factory-panel/model.js";
 
-test("loading and failed reads never announce an empty queue or an inactive watchdog", () => {
-  const snapshot = demo();
-  expect(fleetSummary(undefined, false).questions).toBe("Loading…");
-  expect(fleetSummary(undefined, true).alerts).toBe("Unavailable");
-  expect(fleetSummary(snapshot, true).questions).toBe("Stale");
-  expect(fleetSummary([], false).questions).toBe("None open");
-  expect(fleetSummary(snapshot, false)).toMatchObject({
-    questions: "1 open",
-    alerts: "Watchdog on",
-    jobs: "2 tasks",
-  });
-  expect(fleetSummary([...snapshot, ...snapshot], false).alerts).toBe("2 watchdogs on");
-});
-
-test("task, quota and resource meters stay inside their tracks", () => {
+test("meters, tones, and task meta format cleanly", () => {
   expect([undefined, "N/A", -1, 42, "80% left", "101%"].map(meterPercent)).toEqual([0, 0, 0, 42, 80, 100]);
   expect(statusTone("Changes requested")).toBe("ansi1");
   expect(statusTone("Checks failed")).toBe("ansi1");
-  expect(statusTone("Not run")).toBe("muted");
+  expect(statusTone("Review parked")).toBe("blocked");
   expect(statusTone("Checks passed")).toBe("done");
-  expect(statusTone("unfinished")).toBe("blocked");
-  expect(statusTone("IN_PROGRESS")).toBe("working");
+  expect(statusTone("Building")).toBe("working");
+  expect(statusTone("In review")).toBe("working");
+  expect(statusTone("Not run")).toBe("muted");
+
+  expect(duration(45_000)).toBe("45s");
+  expect(duration(180_000)).toBe("3m");
+  expect(duration(5_400_000)).toBe("1h 30m");
+
+  const [project] = demo(1_500_000);
+  expect(taskMeta(project.jobs[0], 1_500_000)).toBe("kepard-agents · codex · 8m");
+  expect(taskMeta(project.jobs[1], 1_500_000)).toBe("kepard-pc · antigravity · 20m · 1 retry");
 });
 
-// The normal check starts with no data. Render a second time with fixtures so
-// native element errors in asynchronously populated rows also fail the test.
-test.skipIf(!Bun.which("herdr-app"))("Herdr renders populated Factory views offline", () => {
+test.skipIf(!Bun.which("herdr-app"))("Herdr renders populated Factory bar and all 3 panel tabs offline", () => {
   const home = mkdtempSync(join(tmpdir(), "factory-view-"));
   function check(name: string, setup: string) {
     const dir = join(home, "mods", name);
+    rmSync(dir, { recursive: true, force: true });
     cpSync(join(import.meta.dir, "mods", name), dir, { recursive: true });
     const main = join(dir, "main.js");
     const source = readFileSync(main, "utf8").replace("export default class", "class");
@@ -61,24 +55,37 @@ test.skipIf(!Bun.which("herdr-app"))("Herdr renders populated Factory views offl
     expect(result.exitCode, result.stderr.toString()).toBe(0);
   }
   try {
-    check("factory-bar", "this.feed = { pending: 2, incidents: 1 };");
-    check(
-      "factory-panel",
-      `
-      const key = context(false).key;
-      this.live[key] = demo();
-      this.live[key][0].jobs[1].checks.push({ name: "Build", passed: null });
-      this.cache[key + "resources"] = { data: [["CPU", "90%"], ["RAM", "20%"], ["Disk", "47%"]] };
-      this.cache[key + "usage"] = { data: [
-        { title: "Sessions", rows: [["t1 · Codex", "23,000 tokens", "350 MB · 12% CPU avg"]] },
-        { title: "Codex · shared quota", rows: [["5h window", "9% left", "", Date.now() + 60000]] },
-        { title: "Antigravity · shared quota", rows: [
-          ["Weekly", "95% left", "Gemini models", Date.now() + 345600000],
-          ["Five Hour", "100% left", "Claude and GPT models"]
-        ] }
-      ] };
-    `,
-    );
+    check("factory-bar", "this.feed = { incidents: 1 };");
+    for (const tab of ["build", "quotas", "repo"]) {
+      check(
+        "factory-panel",
+        `
+        this.tab = ${JSON.stringify(tab)};
+        const key = context(false).key;
+        this.live[key] = demo();
+        this.cache[key + "resources"] = { data: [["CPU", "90%"], ["RAM", "20%"], ["Disk", "47%"]] };
+        this.cache[key + "usage"] = { data: [
+          { title: "Sessions", rows: [["t1 · Codex", "23,000 tokens", "350 MB · 12% CPU avg"]] },
+          { title: "Codex · shared quota", rows: [["5h window", "9% left", "", Date.now() + 60000]] },
+          { title: "Antigravity · shared quota", rows: [
+            ["Weekly", "95% left", "Gemini models", Date.now() + 345600000],
+            ["Five Hour", "100% left", "Claude and GPT models"]
+          ] }
+        ] };
+        this.cache[key + "github"] = { data: [
+          { title: "demo/shop · Backlog", rows: [["Add export", "ready", "demo/shop#14 · T004"]] },
+          { title: "demo/shop · Open PRs", rows: [["Fix login", "#22"]] },
+          { title: "demo/shop · Open issues", rows: [["Dark mode", "#19"]] }
+        ] };
+        this.cache[key + "quality"] = { data: [
+          { title: "demo/shop · CI runs", rows: [["Tests", "success", "01-01 23:00"]] }
+        ] };
+        this.cache[key + "commits"] = { data: [
+          { title: "demo/shop · Recent commits", rows: [["Initial commit", "abc1234", "01-01 22:00"]] }
+        ] };
+      `,
+      );
+    }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

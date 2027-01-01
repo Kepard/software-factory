@@ -12,21 +12,23 @@ export type Terminal = {
   created_ms?: number;
 };
 export type Worker = Terminal & {
-  address:string; name:string|null; cwd:string; labels:Record<string,string>;
+  address: string;
+  name: string | null;
+  cwd: string;
+  labels: Record<string, string>;
 };
 
 type Results = {
   "server.status": { version: string };
-  "terminal.run": { address: string };
   "terminal.get": Worker;
-  "terminal.list": { terminals:Worker[] };
+  "terminal.list": { terminals: Worker[] };
+  "terminal.label": unknown;
   "terminal.kill": Worker;
   "terminal.rm": unknown;
-  "doc.get": { version:number; value:unknown };
-  "doc.set": { version:number };
   "terminal.read": { text: string };
   "terminal.send": { turn: number; started?: boolean | null };
-  "terminal.keys": unknown;
+  "doc.get": { version: number; value: unknown };
+  "doc.set": { version: number };
 };
 
 export class HcError extends Error {
@@ -35,20 +37,24 @@ export class HcError extends Error {
   }
 }
 
-// One request per connection. Closing stdin lets hc exit after its reply.
 export async function rpc<M extends keyof Results>(
-  method: M, params: Record<string, unknown> = {},
+  method: M,
+  params: Record<string, unknown> = {},
 ): Promise<Results[M]> {
   const request = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
   const child = Bun.spawn(["hc", "connect"], {
-    stdin: new Blob([request + "\n"]), stdout: "pipe", stderr: "pipe",
+    stdin: new Blob([request + "\n"]),
+    stdout: "pipe",
+    stderr: "pipe",
     timeout: 75_000,
   });
   const [out, err, code] = await Promise.all([
-    new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
   ]);
   if (code !== 0 || !out.trim()) {
-    throw new HcError("Cannot connect to hc. " + err.trim(),"connection");
+    throw new HcError("Cannot connect to hc. " + err.trim(), "connection");
   }
   const reply = JSON.parse(out);
   if (reply.id !== 1 || reply.jsonrpc !== "2.0") throw new HcError("Invalid reply from hc.");
@@ -56,93 +62,88 @@ export async function rpc<M extends keyof Results>(
   return reply.result;
 }
 
-export function blocked(t: Terminal) {
-  return t.status?.state === "blocked" ||
-    Object.values(t.records ?? {}).some(record => record.state === "blocked");
+export async function hcCli(args: string[], input?: Buffer, timeout = 75_000): Promise<Buffer> {
+  const child = Bun.spawn(["hc", ...args], {
+    stdin: input ?? "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout,
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).arrayBuffer(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code !== 0) {
+    throw new HcError("hc " + args[0] + " failed: " + (err.trim() || "exit " + code));
+  }
+  return Buffer.from(out);
 }
 
-export async function deliver(
-  terminal: string, name: string, text: string,
-  call = rpc, sleep = Bun.sleep, now = Date.now, defer = false,
-) {
-  const target = { terminal, caller: process.env.HC_TERMINAL_ID };
-  const deadline = now() + 300_000;
-  const attach = "Open the terminal with hc attach " + name;
-  let previousScreen: string | undefined;
-  let quietSince = 0;
-  let warned = false;
-
-  async function get() {
-    const t = await call("terminal.get", target);
-    if (t.state !== "live" || t.status?.state === "error") {
-      throw new Error("The agent stopped or reported an error. Check hc read " + name);
-    }
-    return t;
+export async function connectedMachines(): Promise<string[]> {
+  try {
+    const out = (await hcCli(["machine", "ls"], undefined, 10_000)).toString("utf8");
+    const parsed = JSON.parse(out) as { machines?: { name: string; state: string }[] };
+    return (parsed.machines ?? [])
+      .filter((m) => m.state === "connected")
+      .map((m) => m.name);
+  } catch {
+    return [];
   }
+}
 
-  while (now() < deadline) {
-    const t = await get();
-    const state = t.status?.state;
-    let ready = state === "idle" || state === "done";
-    if (blocked(t)) {
-      if (!warned) console.error("The agent needs your answer. " + attach);
-      warned = true;
-      previousScreen = undefined;
-      ready = false;
-    } else if (!state && !t.reported && !Object.keys(t.records ?? {}).length) {
-      // For programs without status reports, wait for a stable screen.
-      const { text: screen } = await call("terminal.read", { ...target, lines: 0 });
-      if (screen !== previousScreen) quietSince = now();
-      previousScreen = screen;
-      ready = now() - quietSince >= 5000;
-    } else {
-      previousScreen = undefined;
-    }
-    if (!ready) {
-      if (defer && (state || blocked(t) || t.reported || Object.keys(t.records ?? {}).length))
-        throw new HcError("Terminal is not ready.","pending");
-      await sleep(500);
-      continue;
-    }
+export function isBlocked(t: Terminal) {
+  return (
+    t.status?.state === "blocked" ||
+    Object.values(t.records ?? {}).some((record) => record.state === "blocked")
+  );
+}
 
-    // A dialog can appear between startup and delivery.
-    const before = await get();
-    if (blocked(before) || before.status?.state !== state) continue;
-    if (!state && (before.reported || Object.keys(before.records ?? {}).length)) continue;
-    const start = now();
-    let sent;
-    try {
-      sent = await call("terminal.send", { ...target, text, if: state === "idle" ? "idle" : undefined });
-    } catch (error) {
-      // hc can refuse before pasting even when Codex already reports idle.
-      // Never resend on an ambiguous transport failure.
-      if (error instanceof HcError && (
-        error.kind === "blocked" || error.kind === "status_mismatch" ||
-        error.message.includes("is still starting: its output has not settled")
-      )) {
-        if (defer) throw new HcError("Terminal is not ready.","pending");
-        await sleep(500);
-        continue;
-      }
-      throw error;
-    }
-    if (sent.started) return;
-    await sleep(Math.max(0, 3000 - (now() - start)));
-    const after = await get();
-    if (blocked(after)) {
-      console.error("The agent needs your answer. " + attach);
-      return;
-    }
-    if (after.status?.state === "idle" && (after.turn ?? 0) === sent.turn) {
-      await call("terminal.keys", { ...target, keys: ["enter"] });
-      await sleep(1000);
-      const retry = await get();
-      if (blocked(retry)) console.error("The agent needs your answer. " + attach);
-      else if (retry.status?.state === "idle" && (retry.turn ?? 0) === sent.turn) {
-        throw new Error("The agent did not start. " + attach);
-      }
-    }
+export async function launchTemplate(opts: {
+  name: string;
+  cwd: string;
+  template: string;
+  prompt: string;
+  labels: Record<string, string>;
+  machine?: string;
+}) {
+  const args = [
+    "run", "--bg", "--json", "--outlive-parent",
+    "--name", opts.name,
+    "--cwd", opts.cwd,
+  ];
+  if (opts.machine) args.push("--on", opts.machine);
+  for (const [k, v] of Object.entries(opts.labels)) args.push("--label", `${k}=${v}`);
+  args.push("--", opts.template, opts.prompt);
+  const raw = (await hcCli(args, undefined, 90_000)).toString("utf8");
+  const result = JSON.parse(raw) as { address: string; first_message?: { sent: boolean; reason?: string } };
+  if (!result.address) throw new HcError("hc run returned no terminal address.");
+  if (result.first_message && !result.first_message.sent) {
+    console.warn(
+      "First message not delivered to " + result.address +
+      " (" + (result.first_message.reason ?? "check terminal") + "). Inspect with hc read " + result.address,
+    );
+  }
+  return result.address;
+}
+
+export async function sendText(terminal: string, text: string) {
+  await rpc("terminal.send", { terminal, text });
+}
+
+export async function stopTerminal(terminal: string) {
+  try {
+    const info = await rpc("terminal.get", { terminal });
+    if (info.state === "live") await rpc("terminal.kill", { terminal });
+  } catch {
     return;
   }
-  throw new Error("The agent was not ready in five minutes. No task was sent. " + attach);
+  for (let i = 0; i < 40; i++) {
+    try {
+      if ((await rpc("terminal.get", { terminal })).state === "finished") return;
+    } catch {
+      return;
+    }
+    await Bun.sleep(100);
+  }
 }

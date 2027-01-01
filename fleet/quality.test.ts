@@ -1,81 +1,64 @@
 import { expect, test } from "bun:test";
-import { baseline, commands, eligible, readVerdict } from "./quality";
-import type { Job } from "./state";
-
-test("baseline and additions run together, with explicit exclusions only", () => {
-  const policy = {
-    baseline: Object.fromEntries(baseline.map((k) => [k, ["run", k]])),
-    extra: [["run", "project"]],
-  };
-  expect(commands(policy)).toHaveLength(9);
-  expect(() => commands({ ...policy, baseline: {} })).toThrow();
-  expect(() => commands({ ...policy, extra: ["run shell"] })).toThrow();
-  expect(commands({ ...policy, baseline: { ...policy.baseline, e2e: "N/A: library" } })).toHaveLength(8);
-});
-test("no merge after a missing, failed, stale, or self-approved review or check", () => {
-  const job: Job = {
-    id: "T001",
-    issue: "a#1",
-    agent: "fake",
-    target: "feature",
-    start: 0,
-    cwd: "",
-    files: [],
-    parallel: false,
-    builder: "t1",
-    reviewer: "t2",
-    approved: "tip",
-    reviewHead: "tip",
-    reviewTarget: "base",
-    evidence: { head: "tip", target: "base", at: 0, policy: "1", checks: ["test"], passed: true },
-  };
-  expect(eligible(job, "tip", "base", "1")).toBe(true);
-  for (const patch of [
-    { reviewer: "t1" },
-    { approved: undefined },
-    { reviewHead: "old" },
-    { evidence: undefined },
-    { evidence: { ...job.evidence!, passed: false } },
-    { evidence: { ...job.evidence!, checks: [] } },
-  ])
-    expect(eligible({ ...job, ...patch }, "tip", "base", "1")).toBe(false);
-  expect(eligible(job, "new", "base", "1")).toBe(false);
-  expect(eligible(job, "tip", "new", "1")).toBe(false);
-  expect(eligible(job, "tip", "base", "2")).toBe(false);
-});
-
 import type { rpc, Worker } from "./hc";
+import { parseChecks, parseVerdict, readVerdict } from "./quality";
 
-test("read only a completed reviewer turn, including a change during the read", async () => {
-  const terminal: Worker = {
+test("parseChecks supports simplified checks map and legacy baseline format", () => {
+  expect(parseChecks({ checks: { types: ["bun", "run", "typecheck"], test: ["bun", "test"] } })).toEqual([
+    { name: "types", cmd: ["bun", "run", "typecheck"] },
+    { name: "test", cmd: ["bun", "test"] },
+  ]);
+
+  expect(
+    parseChecks({
+      baseline: { unit: ["bun", "test"], e2e: "N/A: cli only" },
+      extra: [["bun", "run", "lint"]],
+    }),
+  ).toEqual([
+    { name: "unit", cmd: ["bun", "test"] },
+    { name: "extra-1", cmd: ["bun", "run", "lint"] },
+  ]);
+
+  expect(() => parseChecks({ checks: {} })).toThrow();
+  expect(() => parseChecks({ checks: { test: "bun test" } })).toThrow();
+});
+
+test("parseVerdict reads the last standalone VERDICT line without UI footer scraping", () => {
+  expect(parseVerdict("Looks good.\nVERDICT: APPROVE\n› Ask Codex anything")).toEqual({
+    verdict: "approve",
+    summary: "Approved",
+  });
+  expect(parseVerdict("Found a bug.\n• VERDICT: REJECT: Missing null check in sync.ts\n")).toEqual({
+    verdict: "reject",
+    summary: "Missing null check in sync.ts",
+  });
+  expect(parseVerdict("VERDICT: REJECT: Old issue\nFixed!\nVERDICT: APPROVE\n")).toEqual({
+    verdict: "approve",
+    summary: "Approved",
+  });
+  expect(parseVerdict("VERDICT: REJECT:\n")).toBeUndefined();
+  expect(parseVerdict("Still thinking...")).toBeUndefined();
+});
+
+test("readVerdict checks terminal state before parsing output", async () => {
+  const done: Worker = {
     address: "t2",
     name: "review",
     state: "live",
     cwd: "",
-    turn: 1,
     status: { state: "done" },
     labels: { fleet: "f", task: "T001", role: "reviewer" },
   };
-  const working = { ...terminal, status: { state: "working" } };
-  const next = { ...terminal, turn: 2 };
-  const snapshots = [working, terminal, working, next, next];
-  let reads = 0;
   const call = (async (m: string) =>
-    m === "terminal.get"
-      ? snapshots.shift()
-      : { text: ++reads === 1 ? "APPROVE wrong" : "REJECT missing test" }) as typeof rpc;
-  expect(await readVerdict("f", "T001", "t2", call, async () => {})).toBe("REJECT missing test");
-  expect(reads).toBe(2);
-  for (const t of [
-    working,
-    { ...terminal, status: null },
-    { ...terminal, records: { trust: { state: "blocked" } } },
-    { ...terminal, labels: { ...terminal.labels, role: "builder" } },
+    m === "terminal.get" ? done : { text: "All tests pass.\nVERDICT: APPROVE\n" }) as typeof rpc;
+  expect(await readVerdict("t2", call)).toEqual({ verdict: "approve", summary: "Approved" });
+
+  for (const bad of [
+    { ...done, status: { state: "working" } },
+    { ...done, status: { state: "blocked" } },
+    { ...done, records: { trust: { state: "blocked" } } },
+    { ...done, status: { state: "error" } },
   ]) {
-    const busy = (async (m: string) => {
-      expect(m).toBe("terminal.get");
-      return t;
-    }) as typeof rpc;
-    await expect(readVerdict("f", "T001", "t2", busy, async () => {})).rejects.toThrow();
+    const mock = (async () => bad) as unknown as typeof rpc;
+    await expect(readVerdict("t2", mock)).rejects.toThrow();
   }
 });

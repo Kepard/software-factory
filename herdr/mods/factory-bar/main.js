@@ -1,14 +1,20 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { remoteTab } from "./remote.js";
 import {
   agents,
   appHome,
   checking,
   exec,
+  hc,
   layout,
+  machines,
   nextCommand,
+  playSound,
   readTextFile,
   run,
+  settings,
+  spaces,
   terminals,
   theme,
   window,
@@ -27,6 +33,33 @@ export default class FactoryBar extends View {
     this.feed = {};
     this.generation = 0;
     if (checking()) return;
+    const heard = new Map();
+    const opening = new Set();
+    cx.timer.every(1200, (cx) => {
+      const hosts = machines();
+      const list = spaces();
+      for (const t of terminals()) {
+        const args = remoteTab(t, hosts, list);
+        if (args && !opening.has(t.address)) {
+          opening.add(t.address);
+          cx.spawn(async () => {
+            try {
+              await hc(args);
+            } catch {
+              // Retry on next snapshot after reconnect.
+            } finally {
+              opening.delete(t.address);
+            }
+          });
+        }
+        const id = t.labels?.["factory.attention"];
+        if (!id || t.state !== "live" || t.labels?.role !== "lead" || !t.labels.fleet) continue;
+        const key = t.address + "/" + t.labels.fleet;
+        if (heard.get(key) === id) continue;
+        heard.set(key, id);
+        if (t.status !== "blocked" && settings().sounds?.enabled) playSound("blocked");
+      }
+    });
     cx.spawn(async (cx) => {
       for (;;) {
         const action = await nextCommand();
@@ -53,10 +86,10 @@ export default class FactoryBar extends View {
     this.key = key;
     const generation = ++this.generation;
     if (!names.length) {
-      const wasConnected = this.offline || this.feed.versions;
+      const changed = this.offline || this.feed.versions;
       this.feed = {};
       this.offline = false;
-      if (wasConnected && dock() && !dock().hidden) run("factory-panel.changed");
+      if (changed && dock() && !dock().hidden) run("factory-panel.changed");
       return;
     }
     cx.spawn(async (cx) => {
@@ -94,46 +127,13 @@ export default class FactoryBar extends View {
       this.key = null;
       this.generation++;
     }
-    const t = theme(),
-      panel = dock();
+    const t = theme();
+    const panel = dock();
+    const count = this.feed.incidents;
+    const color = this.offline ? t.blocked : t.ansi1;
     const waiting = agents().filter((a) => a.status === "blocked" || a.status === "error");
-    const button = (id, label, key) => {
-      const active = panel && !panel.hidden;
-      return h_flex()
-        .id(id + "-toggle")
-        .h(23)
-        .items_center()
-        .gap(6)
-        .px(8)
-        .rounded(7)
-        .cursor_pointer()
-        .tooltip(label + "  ·  " + key)
-        .bg(active ? t.selected : t.chrome)
-        .hover((s) => s.bg(t.hover))
-        .text_color(active ? t.foreground : t.muted)
-        .on_click(() => run("layout.toggle", { id: "factory-dock" }))
-        .child(svg("mods/workspace-chrome/panel-right.svg").size(13))
-        .child(label);
-    };
-    const notice = (section, glyph, label, color) =>
-      h_flex()
-        .id("factory-" + section)
-        .h(22)
-        .px(7)
-        .gap(5)
-        .rounded(6)
-        .items_center()
-        .text_color(color)
-        .bg(color + "1c")
-        .hover((el) => el.bg(color + "30"))
-        .cursor_pointer()
-        .on_click(() => {
-          run("layout.show", { id: "factory-dock" });
-          run("factory-panel." + section);
-        })
-        .child(svg("mods/workspace-chrome/" + glyph + ".svg").size(13))
-        .child(label);
-    const { pending, incidents } = this.feed;
+    const active = panel && !panel.hidden;
+
     return h_flex()
       .size_full()
       .items_center()
@@ -144,20 +144,43 @@ export default class FactoryBar extends View {
       .text_size(11.8)
       .text_color(t.muted)
       .bg(t.chrome)
-      .child(button("factory-dashboard", "Factory", "Ctrl Alt F"))
-      .when(this.offline, (el) => el.child(notice("alerts", "monitor", "Fleet offline", t.blocked)))
-      .when(!this.offline && !!pending, (el) =>
-        el.child(
-          notice(
-            "questions",
-            "square-pen",
-            pending + (pending === 1 ? " question" : " questions"),
-            t.blocked,
-          ),
-        ),
+      .child(
+        h_flex()
+          .id("factory-dashboard-toggle")
+          .h(23)
+          .items_center()
+          .gap(6)
+          .px(8)
+          .rounded(7)
+          .cursor_pointer()
+          .tooltip("Factory  ·  Ctrl Alt F")
+          .bg(active ? t.selected : t.chrome)
+          .hover((s) => s.bg(t.hover))
+          .text_color(active ? t.foreground : t.muted)
+          .on_click(() => run("layout.toggle", { id: "factory-dock" }))
+          .child(svg("mods/workspace-chrome/panel-right.svg").size(13))
+          .child("Factory"),
       )
-      .when(!this.offline && !!incidents, (el) =>
-        el.child(notice("alerts", "monitor", incidents + (incidents === 1 ? " alert" : " alerts"), t.ansi1)),
+      .when(this.offline || !!count, (el) =>
+        el.child(
+          h_flex()
+            .id("factory-alerts")
+            .h(22)
+            .px(7)
+            .gap(5)
+            .rounded(6)
+            .items_center()
+            .text_color(color)
+            .bg(color + "1c")
+            .hover((row) => row.bg(color + "30"))
+            .cursor_pointer()
+            .on_click(() => {
+              run("layout.show", { id: "factory-dock" });
+              run("factory-panel.build");
+            })
+            .child(svg("mods/workspace-chrome/monitor.svg").size(13))
+            .child(this.offline ? "Fleet offline" : count + (count === 1 ? " alert" : " alerts")),
+        ),
       )
       .when(waiting.length > 0, (el) =>
         el.child(div().flex_1()).child(

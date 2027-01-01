@@ -1,0 +1,9 @@
+{
+  "checks": {
+    "types": ["bun", "run", "--cwd", "fleet", "tsc", "--noEmit"],
+    "lint": ["bun", "run", "--cwd", "fleet", "tsc", "--noEmit", "--noUnusedLocals", "--noUnusedParameters"],
+    "unit": ["bun", "test", "fleet"],
+    "herdr": ["bun", "test", "herdr"],
+    "build": ["bun", "build", "fleet/cli.ts", "herdr/factory/bridge.ts", "--target=bun", "--outdir=.fleet/build"]
+  }
+}

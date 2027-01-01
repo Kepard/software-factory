@@ -72,7 +72,7 @@ export function readDraft(root: string, spec: string, repo: string): Task[] {
     catch { throw Error("Invalid JSON on draft line " + (i+1) + "."); }
     if (v?.repo !== repo) throw Error("Wrong repository on draft line " + (i+1) + ".");
     const {id,title,files,do:work,check,after,held,parallel,agent} = v;
-    return { spec,id,title,files,do:work,check,after,held,parallel };
+    return { spec,id,title,files,do:work,check,after,held,parallel,agent };
   });
 }
 

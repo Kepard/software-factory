@@ -19,6 +19,7 @@ for (const name of ["factory-bar","factory-panel"]) {
     files.set(path,source(path));
   }
 }
+files.set("mods/factory-bar/remote.js",source("mods/factory-bar/remote.js"));
 files.set("mods/factory-panel/countdown.js",source("mods/factory-panel/countdown.js"));
 files.set("mods/factory-panel/model.js",source("mods/factory-panel/model.js"));
 if (profile) {

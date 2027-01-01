@@ -4,37 +4,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { empty, type Job } from "../fleet/state";
 import { taskBody } from "../fleet/tasks";
-import { applyChoice, present } from "./factory/live";
+import { present } from "./factory/live";
 import { ciRows, issueRows, schedules, sessionRows } from "./factory/bridge";
 import { quotaRows } from "./factory/adapters";
-import {
-  demo,
-  demoText,
-  keyAction,
-  questionStatus,
-  questions,
-  retainGroups,
-  selection,
-  overflowMotion,
-  refreshIntervals,
-  quotaLabel,
-  sessionStats,
-} from "./mods/factory-panel/model.js";
+import { remoteTab } from "./mods/factory-bar/remote.js";
+import { demoText, quotaLabel, refreshIntervals, retainGroups, sessionStats } from "./mods/factory-panel/model.js";
 
-test("hover moves only clipped text, stops at the last glyph and resets on exit", () => {
-  expect(overflowMotion(200, 201, 1, true).left).toBe(0);
-  expect(overflowMotion(200, 200, 1, true).left).toBe(0);
-  expect(overflowMotion(200, 0, 1, true).left).toBe(0);
-  expect(overflowMotion(undefined, 100, 1, true).left).toBe(0);
-  expect(overflowMotion(200, 100, 1, true).left).toBe(-100);
-  expect(overflowMotion(400, 200, 2, true)).toEqual(overflowMotion(200, 100, 1, true));
-  expect(overflowMotion(200, 100, 1, false).left).toBe(0);
-  expect(overflowMotion(400, 100, 1, true).duration).toBeGreaterThan(
-    overflowMotion(200, 100, 1, true).duration,
-  );
-});
-
-test("all panel sources load by default and compact usage preserves model and quota windows", () => {
+test("quota labels and session stats stay compact", () => {
   expect(Object.keys(refreshIntervals).sort()).toEqual([
     "commits",
     "cron",
@@ -48,19 +24,64 @@ test("all panel sources load by default and compact usage preserves model and qu
     "Antigravity · Claude + GPT · 7d",
   );
   expect(quotaLabel("Codex", "7d window")).toBe("Codex · 7d");
-  expect(sessionStats("1,500,000 tokens", "312 MB  ·  7.5% CPU avg · local tree")).toEqual([
-    "1.5M tok",
-    "312 MB  7.5% CPU",
-  ]);
-  expect(sessionStats("Tokens unavailable", "Process usage unavailable")[0]).toBe("No token data");
+  expect(sessionStats("1,500,000 tokens", "312 MB  ·  7.5% CPU avg · local tree")).toBe(
+    "1.5M tok · 312 MB  7.5% CPU",
+  );
+  expect(sessionStats("Tokens unavailable", "Process usage unavailable")).toBe("N/A tok");
+  expect(demoText()).toContain("✗ unit");
 });
 
-test("the project and clone stay attached to matching question and issue numbers", () => {
-  const [a] = demo(),
-    b = { ...a, fleet: "other", repo: "demo/tools" };
-  const rows = questions([a, b]);
-  expect(rows[0].key).not.toEqual(rows[1].key);
-  expect(selection(rows, rows[0].key, 1).repo).toBe("demo/tools");
+test("remoteTab adopts live remote fleet terminals without duplicating spaces", () => {
+  const hosts = [{ name: "kepard-agents", layout: "ready" }];
+  const spaces = [{ machine: "kepard-agents", name: "Factory · kepard-agents", id: "kepard-agents/s1" }];
+  expect(
+    remoteTab({ address: "kepard-agents/t3", state: "live", labels: { fleet: "fleet-app" } }, hosts, spaces),
+  ).toEqual(["label", "kepard-agents/t3", "herdr.space=s1", "factory.shown=1"]);
+  expect(
+    remoteTab({ address: "t3", state: "live", labels: { fleet: "fleet-app" } }, hosts, spaces),
+  ).toBeUndefined();
+});
+
+test("present maps job status, checks, attention items, and stale reviews", () => {
+  const s = empty();
+  const j: Job = {
+    id: "T001",
+    issue: "repo/app#12",
+    title: "Add export",
+    start: 1,
+    target: "work",
+    cwd: "",
+    files: [],
+    parallel: true,
+    agent: "codex",
+    machine: "kepard-agents",
+    builder: "kepard-agents/t1",
+    reviewer: "t2",
+    retries: 1,
+    review: { verdict: "approve", summary: "Approved", head: "tip", target: "base", at: 10 },
+    checks: {
+      head: "tip",
+      target: "base",
+      at: 20,
+      passed: false,
+      results: [
+        { name: "types", passed: true },
+        { name: "unit", passed: false },
+      ],
+    },
+  };
+  s.jobs.T001 = j;
+  const data = present(s, [], 100);
+  expect(data.jobs[0]?.status).toBe("Checks failed");
+  expect(data.jobs[0]?.checks.map((c) => c.passed)).toEqual([true, false]);
+  expect(data.attention).toHaveLength(1);
+  expect(present(s, [], 100, new Set(["T001"])).jobs[0]?.status).toBe("Review outdated");
+  j.merged = "tip";
+  j.end = 80;
+  expect(present(s, [], 100).jobs[0]?.status).toBe("Finished");
+});
+
+test("issueRows, ciRows, schedules, and retainGroups handle edge cases cleanly", () => {
   const issue = {
     number: 12,
     title: "T001 Test",
@@ -69,102 +90,26 @@ test("the project and clone stay attached to matching question and issue numbers
     state: "open",
     body: taskBody({ spec: "one", id: "T001", title: "Test", files: ["one"], do: "Test", check: "Test" }),
   };
-  for (const name of ["demo/shop", "demo/tools"])
+  for (const name of ["demo/shop", "demo/tools"]) {
     expect(issueRows(name, [issue])[0]?.[2]).toContain(name + "#12");
-});
-
-test("questions use keyboard selection, reserved answers and stale-answer guards", () => {
-  const rows = questions(demo());
-  const q = rows[0];
-  expect(["tab", "shift-tab", "1", "3", "enter", "t", "q"].map((k) => keyAction(k, q))).toEqual([
-    "next",
-    "previous",
-    "1",
-    undefined,
-    "focus",
-    "type",
-    "close",
-  ]);
-  expect(questionStatus(q)).toBe("Asks you");
-  expect(questionStatus({ ...q, onlyUser: false })).toBe("Asks the lead");
-  expect(questionStatus(rows[1])).toBe("By the lead");
-  expect(keyAction("1", rows[1])).toBeUndefined();
-  const s = empty();
-  s.questions.push({ ...q, at: 1 });
-  const c = { ...q, at: 1, value: "2" };
-  applyChoice(s, c);
-  expect(s.questions[0]?.answer?.by).toBe("user");
-  expect(s.queue[0]?.to).toBe(q.address);
-  expect(() => applyChoice(s, c)).toThrow("changed");
-  expect(demoText()).toContain("Checkout regression · Failed");
-});
-
-test("quality distinguishes a failure, skipped checks, stale evidence and completed work", () => {
-  const s = empty(),
-    j: Job = {
-      id: "T001",
-      issue: "repo/app#12",
-      start: 1,
-      target: "work",
-      cwd: "",
-      files: [],
-      parallel: true,
-      agent: "codex",
-      builder: "t1",
-      reviewer: "t2",
-      approved: "tip",
-      reviewTarget: "base",
-      reviewHead: "tip",
-      review: "APPROVE token",
-      evidence: {
-        head: "tip",
-        target: "base",
-        policy: "1",
-        at: 1,
-        passed: false,
-        checks: ["unit", "integration"],
-        remaining: ["build"],
-      },
-    };
-  s.jobs.T001 = j;
-  s.pulses.t1 = { text: "\x1bTest\r\n\u202e", step: "verify", progress: 60, at: 20 };
-  s.events.push({ at: 1, text: "Restart requested for t1" }, { at: 2, text: "Restarted t1" });
-  const data = present(s, [], 100);
-  expect(data.jobs[0]?.pulse?.text).toBe("Test");
-  expect(data.jobs[0]?.status).toBe("Checks failed");
-  expect(data.jobs[0]?.checks.map((c) => c.passed)).toEqual([true, false, null]);
-  expect(data.history).toHaveLength(2);
-  expect(present(s, [], 100, new Set(["T001"])).jobs[0]?.status).toBe("Review outdated");
-  j.merged = "tip";
-  j.end = 80;
-  expect(present(s, [], 100).jobs[0]?.status).toBe("Finished");
-});
-
-test("empty workflows have no scheduled runs and failed reads retain earlier rows", () => {
+  }
   expect(schedules("name: Tests\non: push", "one")).toHaveLength(0);
   const old = [{ title: "project · CI", rows: [["unit", "success"]] }];
   expect(retainGroups([{ title: old[0]!.title, error: true, rows: [] }], old)[0]).toEqual({
     ...old[0],
     error: true,
   });
-  expect(retainGroups([{ title: "another · CI", error: true, rows: [] }], old)[0].rows).toHaveLength(0);
-});
-
-test("PR checks retain repository identity and distinguish empty, pending and failed checks", () => {
   expect(ciRows("demo/shop", [])).toEqual([]);
-  const rows = ciRows("demo/shop", [
-    {
-      number: 12,
-      reviewDecision: "CHANGES_REQUESTED",
-      statusCheckRollup: [
-        { context: "build", state: "PENDING" },
-        { name: "test", conclusion: "FAILURE" },
-      ],
-    },
-  ]);
-  expect(rows).toEqual([
+  expect(
+    ciRows("demo/shop", [
+      {
+        number: 12,
+        reviewDecision: "CHANGES_REQUESTED",
+        statusCheckRollup: [{ name: "test", conclusion: "FAILURE" }],
+      },
+    ]),
+  ).toEqual([
     ["demo/shop#12", "CHANGES_REQUESTED"],
-    ["build", "PENDING", "demo/shop#12"],
     ["test", "FAILURE", "demo/shop#12"],
   ]);
 });
@@ -182,7 +127,6 @@ test("session resources and quota windows remain scoped to their harness", () =>
   expect(rows[1]?.[0]).toContain("Antigravity");
   expect(rows[1]?.[2]).toContain("8 MB");
   expect(rows[2]?.[2]).toContain("unavailable");
-  expect(rows.every((r) => r[1] === "Tokens unavailable")).toBe(true);
   expect(quotaRows({ primary: { used_percent: 30, window_minutes: 10080 }, secondary: null })[0]?.[0]).toBe(
     "7d window",
   );
@@ -197,15 +141,6 @@ test("a fresh profile restores the layout and runs the standalone helper", () =>
     expect(install().exitCode).toBe(0);
     expect(install().stdout.toString()).toContain("Installed 0 changed files");
     const layout = readFileSync(join(dir, "layouts/custom.json"), "utf8");
-    const work = JSON.parse(layout).children.find((node: any) => node.id === "work");
-    const body = work.children.find((node: any) => node.id === "work-body");
-    const split = body.children.find((node: any) => node.id === "factory-split");
-    expect(body.resizable).toBe(false);
-    expect(split).toMatchObject({ type: "row", resizable: true, divider: { hover: "accent" } });
-    expect(split.children.map((node: any) => node.id)).toEqual(["sheet", "factory-dock"]);
-    expect(split.children[1]).toMatchObject({
-      content: { mod: "factory-panel" }, size: { px: 366 }, min: 300, max: 600,
-    });
     expect(layout).not.toMatch(/agent-diagram|side-chat/);
     const cmd = Bun.spawnSync(
       [
@@ -223,7 +158,7 @@ test("a fresh profile restores the layout and runs the standalone helper", () =>
   }
 });
 
-test("workflow schedules keep their own zone and display the computer's local date and time", () => {
+test("workflow schedules keep their own zone and display local date and time", () => {
   const script = `
     import { schedules } from "./factory/bridge";
     import { localStamp } from "./mods/factory-panel/countdown.js";

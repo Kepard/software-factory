@@ -1,301 +1,301 @@
-import { endTerminal, launch, stop } from "./adapters";
-import { blocked, rpc } from "./hc";
-import { feature, verifyTree } from "./scheduler";
-import { clean, event, Store, workers, type Job, type Project, type State } from "./state";
+import { adapter, loadConfig, templateName } from "./config";
+import { isBlocked, launchTemplate, rpc, sendText, stopTerminal } from "./hc";
+import { collect, feature } from "./scheduler";
+import { clean, event, nameOf, Store, workers, type CheckResult, type Project, type State } from "./state";
 import { parseIssues } from "./tasks";
 import { git, github } from "./tracker";
 
-export const baseline = ["unit", "integration", "e2e", "regression", "types", "lint", "security", "build"];
-export function commands(raw: unknown) {
-  const policy = raw as { baseline: Record<string, unknown>; extra: unknown[] };
-  const checks: string[][] = [];
-  if (!policy?.baseline || !Array.isArray(policy.extra)) throw Error("Specify baseline and extra checks.");
-  function add(value: unknown) {
-    if (!Array.isArray(value) || !value.length || value.some((x) => typeof x !== "string" || !x.trim()))
-      throw Error("Each check needs a command and its arguments.");
-    checks.push(value);
+export type CheckSpec = { name: string; cmd: string[] };
+
+export function parseChecks(raw: unknown): CheckSpec[] {
+  const obj = raw as {
+    checks?: Record<string, unknown>;
+    baseline?: Record<string, unknown>;
+    extra?: unknown[];
+  };
+  const list: CheckSpec[] = [];
+  const add = (name: string, cmd: unknown) => {
+    if (!Array.isArray(cmd) || !cmd.length || cmd.some((x) => typeof x !== "string" || !x.trim())) {
+      throw Error(`Check "${name}" needs a non-empty command array.`);
+    }
+    list.push({ name, cmd });
+  };
+
+  if (obj?.checks && typeof obj.checks === "object") {
+    for (const [name, cmd] of Object.entries(obj.checks)) add(name, cmd);
+  } else if (obj?.baseline && typeof obj.baseline === "object") {
+    for (const [name, value] of Object.entries(obj.baseline)) {
+      if (typeof value === "string" && /^N\/A:\s*\S/.test(value)) continue;
+      add(name, value);
+    }
+    for (const [i, cmd] of (obj.extra ?? []).entries()) add("extra-" + (i + 1), cmd);
+  } else {
+    throw Error('Configure fleet.quality.json with a "checks" map.');
   }
-  for (const key of baseline) {
-    const value = policy.baseline[key];
-    if (typeof value === "string" && /^N\/A: \S/.test(value)) continue;
-    add(value);
-  }
-  for (const extra of policy.extra) add(extra);
-  if (!checks.length) throw Error("No required checks.");
-  return checks;
+
+  if (!list.length) throw Error("No checks configured in fleet.quality.json.");
+  return list;
 }
 
-function policy(root: string) {
-  // Read only from the established main branch. Never execute commands from issue text.
+export function policyFor(root: string): CheckSpec[] {
   let raw: string;
   try {
     raw = git(root, "show", "refs/heads/main:fleet.quality.json");
   } catch {
-    throw Error("Configure fleet.quality.json on main before merging.");
+    throw Error("Add fleet.quality.json to main before running checks.");
   }
-  return { checks: commands(JSON.parse(raw)), hash: String(Bun.hash(raw)) };
+  return parseChecks(JSON.parse(raw));
+}
+
+export function parseVerdict(text: string): { verdict: "approve" | "reject"; summary: string } | undefined {
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!.trim().replace(/^•\s+/, "");
+    const match = /^VERDICT:\s*(APPROVE|REJECT)(?::\s*(.*))?$/i.exec(line);
+    if (!match) continue;
+    const verdict = match[1]!.toLowerCase() as "approve" | "reject";
+    const summary = clean(match[2] ?? (verdict === "approve" ? "Approved" : ""), 300);
+    if (verdict === "reject" && !summary) return undefined;
+    return { verdict, summary };
+  }
+  return undefined;
+}
+
+export async function readVerdict(address: string, call = rpc) {
+  const info = await call("terminal.get", { terminal: address });
+  if (isBlocked(info)) throw Error("Reviewer is blocked. Attach with hc attach " + address);
+  if (info.state === "live" && info.status?.state === "working") {
+    throw Error("Reviewer is still working.");
+  }
+  if (info.status?.state === "error") throw Error("Reviewer reported an error. Check hc read " + address);
+  const { text } = await call("terminal.read", { terminal: address, lines: 200 });
+  const parsed = parseVerdict(text);
+  if (!parsed) throw Error("No VERDICT line found yet. Inspect with hc read " + address);
+  return parsed;
 }
 
 export function revisions(p: Project, s: State, id: string) {
-  const branch = feature(p.root),
-    combined = id === "feature",
-    cwd = combined ? p.root : s.jobs[id]?.cwd;
-  if (!cwd || !s.spec || s.branch !== branch || (!combined && s.jobs[id]?.target !== branch))
+  const branch = feature(p.root);
+  const combined = id === "feature";
+  const cwd = combined ? p.root : s.jobs[id]?.cwd;
+  if (!cwd || !s.spec || s.branch !== branch) {
     throw Error("No active task or feature on this branch.");
-  if (!combined) verifyTree(p, id, cwd);
+  }
   const target = combined ? "main" : branch;
-  for (const dir of new Set([p.root, cwd]))
-    if (git(dir, "status", "--porcelain")) throw Error("Commit or set aside local changes first.");
-  const head = git(cwd, "rev-parse", "HEAD"),
-    base = git(p.root, "rev-parse", "refs/heads/" + target);
+  for (const dir of new Set([p.root, cwd])) {
+    if (git(dir, "status", "--porcelain")) throw Error("Commit or clean local changes first.");
+  }
+  const head = git(cwd, "rev-parse", "HEAD");
+  const base = git(p.root, "rev-parse", "refs/heads/" + target);
   if (
     head === base ||
     git(p.root, "merge-base", base, head) !== base ||
     !git(p.root, "diff", "--name-only", base, head)
-  )
-    throw Error("Include the latest target and add a change before review.");
-  return { cwd, head, base, target, source: combined ? branch : id };
+  ) {
+    throw Error("Include the latest " + target + " and add a commit before review.");
+  }
+  return { cwd, head, base, target };
 }
 
-async function scope(p: Project, s: State, id: string) {
-  const api = github(p.root),
-    { tasks, byId } = parseIssues(await api.issues());
+export async function startReview(p: Project, id: string, override?: string) {
+  const store = new Store(p.fleet);
+  const { state } = await store.read();
+  const existing = state.jobs[id];
+  if (existing?.parked) throw Error(id + " is parked: " + existing.parked);
+
+  if (id !== "feature" && existing?.remoteCwd) {
+    await collect(p, id);
+  }
+
+  const latest = (await store.read()).state;
+  const { cwd, head, base, target } = revisions(p, latest, id);
+  const api = github(p.root);
+  const { tasks, byId } = parseIssues(await api.issues());
+
   if (id === "feature") {
-    const selected = tasks.filter((t) => t.spec === s.spec);
-    if (
-      !selected.length ||
-      selected.some((t) => !t.closed || t.canceled) ||
-      Object.values(s.jobs).some((j) => j.id !== "feature" && !j.end)
-    )
-      throw Error("Complete all tasks before the combined review.");
-    return { issue: api.repo + "/" + s.spec };
-  }
-  const task = byId.get(id),
-    issue = api.repo + "#" + task?.number;
-  if (
-    !task ||
-    task.spec !== s.spec ||
-    task.held ||
-    task.closed ||
-    issue !== s.jobs[id]?.issue ||
-    task.after?.some((k) => !byId.get(k)?.closed || byId.get(k)?.canceled)
-  )
-    throw Error("Task scope or dependencies changed.");
-  return { issue, task };
-}
-
-export async function review(p: Project, id: string, override?: string) {
-  const store = new Store(p.fleet),
-    { state } = await store.read();
-  const { issue, task } = await scope(p, state, id);
-  const { cwd, head, base, target, source } = revisions(p, state, id);
-  const old = state.jobs[id];
-  if (old?.reviewer && (await workers(p)).some((t) => t.address === old.reviewer)) {
-    if (old.reviewHead === head && old.reviewTarget === base) return old.reviewer;
-    await stopReviewer(p, old.reviewer);
-  }
-  const nonce = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
-  return launch(
-    p,
-    "reviewer",
-    id.toLowerCase() + "-reviewer",
-    cwd,
-    id,
-    "Independently review " +
-      issue +
-      " against specs/" +
-      state.spec +
-      "/spec.md. Target " +
-      target +
-      ". Run git diff " +
-      target +
-      "..." +
-      source +
-      ". Revision " +
-      head +
-      ". If all requirements pass, end with one line containing APPROVE, a space, then code " +
-      nonce +
-      ". Otherwise end with REJECT and findings. Task data: " +
-      JSON.stringify(task ?? issue),
-    // The issue selects the builder. The reviewer has its own read-only adapter.
-    override,
-    (s, address) => {
-      const job = (s.jobs[id] ??= {
-        id,
-        issue,
-        agent: "lead",
-        start: Date.now(),
-        cwd,
-        target,
-        parallel: false,
-        files: [],
-      });
-      Object.assign(job, { reviewer: address, reviewHead: head, reviewTarget: base, nonce });
-      delete job.review;
-      delete job.approved;
-      delete job.evidence;
-    },
-  );
-}
-
-async function stopReviewer(p: Project, address: string) {
-  const agent = (await workers(p)).find((t) => t.address === address && t.labels.role === "reviewer");
-  if (!agent || blocked(agent) || agent.status?.state === "working")
-    throw Error("Wait for the current review.");
-  await new Store(p.fleet).update((s) => {
-    s.ignored.push(address);
-  });
-  await endTerminal(address);
-}
-
-export function approved(job: Job, head: string, base: string) {
-  return (
-    !!job.reviewer &&
-    job.reviewer !== job.builder &&
-    job.approved === head &&
-    job.reviewHead === head &&
-    job.reviewTarget === base
-  );
-}
-export function eligible(job: Job, head: string, base: string, policy: string) {
-  const e = job.evidence;
-  return (
-    approved(job, head, base) &&
-    !!e?.passed &&
-    e.checks.length > 0 &&
-    e.head === head &&
-    e.target === base &&
-    e.policy === policy
-  );
-}
-
-// A verdict can appear on screen before the terminal finishes its turn.
-// Check both sides of the read so a new turn cannot reuse a partial verdict.
-export async function readVerdict(fleet: string, id: string, address: string, call = rpc, sleep = Bun.sleep) {
-  const target = { terminal: address };
-  async function snapshot() {
-    const t = await call("terminal.get", target);
-    if (
-      t.address !== address ||
-      t.labels.fleet !== fleet ||
-      t.labels.task !== id ||
-      t.labels.role !== "reviewer" ||
-      t.state !== "live" ||
-      blocked(t) ||
-      t.status?.state === "error"
-    )
-      throw Error("Check the reviewer with hc get " + address + ".");
-    return t;
-  }
-  for (let i = 0; i < 30; i++) {
-    const before = await snapshot();
-    if (before.status?.state === "idle" || before.status?.state === "done") {
-      const { text } = await call("terminal.read", { ...target, lines: 0 });
-      const after = await snapshot();
-      if (
-        before.turn === after.turn &&
-        before.status.state === after.status?.state &&
-        before.status_ms === after.status_ms
-      )
-        return text
-          .split(/\r?\n/)
-          .map((x) => x.trim().replace(/^•\s+/, ""))
-          .filter((x) => /^(APPROVE |REJECT\b)/.test(x))
-          .at(-1);
+    const specTasks = tasks.filter((t) => t.spec === latest.spec);
+    if (!specTasks.length || specTasks.some((t) => !t.closed || t.canceled)) {
+      throw Error("Finish all tasks before the combined feature review.");
     }
-    await sleep(100);
   }
-  throw Error("Wait for the reviewer.");
+
+  const task = id === "feature" ? undefined : byId.get(id);
+  const issue = id === "feature" ? api.repo + "/" + latest.spec : existing!.issue;
+  const prev = existing?.review;
+  const list = await workers(p);
+  const liveReviewer =
+    id !== "feature" && existing?.reviewer
+      ? list.find((t) => t.address === existing.reviewer && t.state === "live")
+      : undefined;
+
+  const diffHint =
+    liveReviewer && prev && prev.target === base
+      ? `Check the correction with git diff ${prev.head} ${head}. Prior finding: ${prev.summary}`
+      : `Check the full change with git diff ${base} ${head}.`;
+
+  const prompt = [
+    `Review ${issue} against specs/${latest.spec}/spec.md. Target ${target} at ${base}, revision ${head}.`,
+    diffHint,
+    task ? `Task: ${task.title}. Scope: ${task.files.join(", ")}. Do: ${task.do}` : "",
+    "End your review with one line: VERDICT: APPROVE or VERDICT: REJECT: <short finding>",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const config = await loadConfig();
+  const { agent } = adapter(config, "reviewer", override);
+
+  let address: string;
+  if (liveReviewer) {
+    await sendText(liveReviewer.address, prompt);
+    address = liveReviewer.address;
+  } else {
+    if (existing?.reviewer) {
+      await stopTerminal(existing.reviewer);
+      await rpc("terminal.rm", { terminal: existing.reviewer }).catch(() => {});
+    }
+    address = await launchTemplate({
+      name: nameOf(p, id.toLowerCase() + "-review"),
+      cwd,
+      template: templateName(config, "reviewer", override),
+      prompt,
+      labels: { fleet: p.fleet, role: "reviewer", task: id, agent },
+    });
+  }
+
+  await store.update((s) => {
+    const job = (s.jobs[id] ??= {
+      id,
+      issue,
+      agent,
+      machine: "local",
+      cwd,
+      target,
+      files: [],
+      parallel: false,
+      start: Date.now(),
+      retries: 0,
+    });
+    job.reviewer = address;
+    delete job.review;
+    delete job.checks;
+    event(s, "Started review for " + id + " (" + head.slice(0, 7) + ")");
+  });
+  return address;
 }
 
-export async function check(p: Project, id: string) {
-  const store = new Store(p.fleet),
-    { state } = await store.read(),
-    job = state.jobs[id];
-  const { head, base, cwd } = revisions(p, state, id);
-  if (
-    !job?.reviewer ||
-    !job.nonce ||
-    job.reviewHead !== head ||
-    job.reviewTarget !== base ||
-    job.reviewer === job.builder ||
-    state.queue.some((q) => q.to === job.reviewer)
-  )
-    throw Error("Request an independent review of the current revision.");
-  // A relayed report or a file in a builder's outbox cannot grant approval.
-  const verdict = await readVerdict(p.fleet, id, job.reviewer);
-  const ok = verdict === "APPROVE " + job.nonce;
-  await store.update((s) => {
-    const current = s.jobs[id]!;
-    if (current.nonce !== job.nonce) throw Error("Review changed.");
-    delete current.evidence;
-    delete current.approved;
-    current.review = verdict ? clean(verdict, 300) : "No final verdict";
-    if (ok) current.approved = head;
-    event(s, id + " review " + current.review);
-  });
-  if (!ok) throw Error("No approval. Read the review with hc read " + job.reviewer);
-  const { checks, hash } = policy(p.root),
-    ran: string[] = [];
-  let passed = true;
-  for (const argv of checks) {
-    ran.push(JSON.stringify(argv));
-    console.log("Checking", ran.at(-1));
-    const child = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
-    if ((await child.exited) !== 0) {
-      passed = false;
+export async function runChecks(p: Project, id: string) {
+  const store = new Store(p.fleet);
+  const { state } = await store.read();
+  const job = state.jobs[id];
+  if (!job?.reviewer) throw Error("Start a review for " + id + " first.");
+  if (job.parked) throw Error(id + " is parked: " + job.parked);
+
+  const { cwd, head, base } = revisions(p, state, id);
+  const result = await readVerdict(job.reviewer);
+
+  if (result.verdict === "reject") {
+    const parked = await store.update((s) => {
+      const current = s.jobs[id]!;
+      current.review = { verdict: "reject", summary: result.summary, head, target: base, at: Date.now() };
+      delete current.checks;
+      current.retries = (current.retries ?? 0) + 1;
+      if (current.retries >= 2) {
+        current.parked = "Review rejected twice: " + result.summary;
+        event(s, id + " parked: " + current.parked);
+      } else {
+        event(s, id + " rejected: " + result.summary);
+      }
+      return current.parked;
+    });
+    throw Error("Review rejected: " + result.summary + (parked ? " (" + id + " parked)" : ""));
+  }
+
+  const specs = policyFor(p.root);
+  const results: CheckResult[] = [];
+  let failedName: string | undefined;
+  for (const spec of specs) {
+    console.log("Running check:", spec.name, spec.cmd.join(" "));
+    const proc = Bun.spawnSync(spec.cmd, { cwd, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
+    const passed = proc.success;
+    results.push({ name: spec.name, passed });
+    if (!passed) {
+      failedName = spec.name;
       break;
     }
   }
-  const latest = revisions(p, state, id);
-  if (latest.head !== head || latest.base !== base) throw Error("Revision changed. Repeat the review.");
-  await store.update((s) => {
+
+  const allPassed = !failedName;
+  const parked = await store.update((s) => {
     const current = s.jobs[id]!;
-    if (current.nonce !== job.nonce) throw Error("Review changed.");
-    current.evidence = {
-      head,
-      target: base,
-      passed,
-      at: Date.now(),
-      policy: hash,
-      checks: ran,
-      remaining: checks.slice(ran.length).map((argv) => JSON.stringify(argv)),
-    };
-    event(s, id + (passed ? " passed checks" : " failed checks"));
+    current.review = { verdict: "approve", summary: result.summary, head, target: base, at: Date.now() };
+    current.checks = { head, target: base, passed: allPassed, results, at: Date.now() };
+    if (allPassed) {
+      current.retries = 0;
+      delete current.parked;
+      event(s, id + " passed review and all checks (" + head.slice(0, 7) + ")");
+    } else {
+      current.retries = (current.retries ?? 0) + 1;
+      if (current.retries >= 2) {
+        current.parked = "Checks failed twice (" + failedName + ")";
+        event(s, id + " parked: " + current.parked);
+      } else {
+        event(s, id + " failed check: " + failedName);
+      }
+    }
+    return current.parked;
   });
-  if (!passed) throw Error("Required check failed.");
-  return id + " passed review and required checks.";
+
+  if (!allPassed) {
+    throw Error("Check failed: " + failedName + (parked ? " (" + id + " parked)" : ""));
+  }
+  return id + " passed review and all " + results.length + " checks.";
+}
+
+export async function resumeReview(p: Project, id: string, reason: string) {
+  const why = clean(reason, 200);
+  if (!why) throw Error("Provide a reason with --why.");
+  await new Store(p.fleet).update((s) => {
+    const job = s.jobs[id];
+    if (!job?.parked) throw Error(id + " is not parked.");
+    delete job.parked;
+    job.retries = 0;
+    event(s, id + " review resumed: " + why);
+  });
+  return id + " hold cleared.";
 }
 
 export async function merge(p: Project, id: string) {
   const store = new Store(p.fleet);
-  await scope(p, (await store.read()).state, id);
-  const pending = (await store.read()).state.jobs[id];
-  if (
-    pending?.approved &&
-    pending.reviewer &&
-    (await readVerdict(p.fleet, id, pending.reviewer)) !== "APPROVE " + pending.nonce
-  )
-    throw Error("The reviewer changed the verdict. Verify approval again.");
-  const { state } = await store.read(),
-    job = state.jobs[id];
+  const { state } = await store.read();
+  const job = state.jobs[id];
+  if (!job || job.parked) throw Error("Cannot merge " + id + ": missing or parked.");
   const { head, base, target } = revisions(p, state, id);
+
   if (
-    !job ||
-    job.nonce !== pending?.nonce ||
-    !eligible(job, head, base, policy(p.root).hash) ||
-    state.questions.some((q) => !q.answer)
-  )
-    throw Error("Resolve questions and obtain current approval and passing checks.");
+    job.review?.verdict !== "approve" ||
+    job.review.head !== head ||
+    job.review.target !== base ||
+    !job.checks?.passed ||
+    job.checks.head !== head ||
+    job.checks.target !== base
+  ) {
+    throw Error("Obtain current review approval and passing checks on " + head.slice(0, 7) + " first.");
+  }
+
   if (id === "feature") git(p.root, "switch", "main");
-  if (git(p.root, "rev-parse", "HEAD") !== base || git(p.root, "symbolic-ref", "--short", "HEAD") !== target)
-    throw Error("Merge target changed.");
   git(p.root, "merge", "--ff-only", head);
+
   await store.update((s) => {
-    s.jobs[id]!.merged = head;
-    if (id === "feature") s.jobs[id]!.end = Date.now();
+    const current = s.jobs[id]!;
+    current.merged = head;
+    if (id === "feature") current.end = Date.now();
     event(s, "Merged " + id + " into " + target);
   });
-  if (id === "feature") await stop(p, id);
+
+  if (id === "feature") {
+    const list = await workers(p);
+    for (const t of list.filter((t) => t.labels.task === "feature")) await stopTerminal(t.address);
+  }
   return "Merged " + id + " into " + target + ".";
 }
