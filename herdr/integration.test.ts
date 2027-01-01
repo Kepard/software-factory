@@ -71,10 +71,11 @@ test("present maps job status, checks, attention items, and stale reviews", () =
     },
   };
   s.jobs.T001 = j;
-  const data = present(s, [], 100);
+  const data = present(s, [{ address: "t1", name: "builder", state: "live", cwd: "", status: { state: "blocked" }, labels: {} }], 100);
   expect(data.jobs[0]?.status).toBe("Checks failed");
   expect(data.jobs[0]?.checks.map((c) => c.passed)).toEqual([true, false]);
   expect(data.attention).toHaveLength(1);
+  expect(present(s, [], 100).attention).toHaveLength(0);
   expect(present(s, [], 100, new Set(["T001"])).jobs[0]?.status).toBe("Review outdated");
   j.merged = "tip";
   j.end = 80;

@@ -74,11 +74,14 @@ export function processTable() {
   return result.success ? result.stdout.toString() : "";
 }
 
-export function codexSession(cwd: string, table: string, pid?: number) {
+let cachedTable: string | undefined;
+let cachedSessions = new Map<string, ReturnType<typeof readCodexSession>>();
+
+function readCodexSession(cwd: string, table: string, pid?: number) {
   if (process.platform !== "linux") return;
   const base = resolve(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "sessions") + sep;
   const owned = pid ? descendants(table, pid) : new Set<number>();
-  const files = new Map<string,boolean>();
+  const files = new Map<string, boolean>();
   for (const line of table.trim().split("\n")) {
     const fields = line.trim().split(/\s+/);
     if (fields[4] !== "codex") continue;
@@ -100,8 +103,18 @@ export function codexSession(cwd: string, table: string, pid?: number) {
       if (meta && realpathSync(meta.cwd) === realpathSync(cwd)) records.push({ ...meta, direct });
     } catch { /* Missing or incomplete session. */ }
   }
-  const direct = records.filter(r => r.direct);
+  const direct = records.filter((r) => r.direct);
   return direct.length === 1 ? direct[0] : !pid && records.length === 1 ? records[0] : undefined;
+}
+
+export function codexSession(cwd: string, table: string, pid?: number) {
+  if (table !== cachedTable) {
+    cachedTable = table;
+    cachedSessions = new Map();
+  }
+  const key = `${pid ?? ""}\0${cwd}`;
+  if (!cachedSessions.has(key)) cachedSessions.set(key, readCodexSession(cwd, table, pid));
+  return cachedSessions.get(key);
 }
 
 export function quotaRows(limits: any): Row[] {

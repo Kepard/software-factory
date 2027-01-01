@@ -99,9 +99,7 @@ try {
 
   const [east, west] = call("live", { roots });
   assert.equal(east.jobs[0].status, "Review parked");
-  assert.equal(east.attention.length, 1);
   assert.equal(west.jobs[0].status, "Building");
-  assert.equal(west.attention.length, 0);
   console.log("Herdr bridge live subscription and multi-project panel snapshot passed.");
 } finally {
   if (running) run("hc", "server", "stop");

@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { demo, duration, meterPercent, statusTone, taskMeta } from "./mods/factory-panel/model.js";
+import { buildProgress, demo, duration, meterPercent, relativeTime, statusTone, taskMeta } from "./mods/factory-panel/model.js";
 
-test("meters, tones, and task meta format cleanly", () => {
+test("meters, tones, progress, relative time, and task meta format cleanly", () => {
   expect([undefined, "N/A", -1, 42, "80% left", "101%"].map(meterPercent)).toEqual([0, 0, 0, 42, 80, 100]);
   expect(statusTone("Changes requested")).toBe("ansi1");
   expect(statusTone("Checks failed")).toBe("ansi1");
@@ -17,10 +17,21 @@ test("meters, tones, and task meta format cleanly", () => {
   expect(duration(45_000)).toBe("45s");
   expect(duration(180_000)).toBe("3m");
   expect(duration(5_400_000)).toBe("1h 30m");
+  expect(relativeTime(1_000_000 - 30_000, 1_000_000)).toBe("just now");
+  expect(relativeTime(1_000_000 - 180_000, 1_000_000)).toBe("3m ago");
 
-  const [project] = demo(1_500_000);
-  expect(taskMeta(project.jobs[0], 1_500_000)).toBe("kepard-agents · codex · 8m");
-  expect(taskMeta(project.jobs[1], 1_500_000)).toBe("kepard-pc · antigravity · 20m · 1 retry");
+  const projects = demo(2_000_000);
+  expect(taskMeta(projects[0].jobs[1], 2_000_000)).toBe("kepard-agents · codex · 8m");
+  expect(taskMeta(projects[0].jobs[2], 2_000_000)).toBe("kepard-pc · antigravity · 20m · 2 retries");
+  expect(buildProgress(projects, 1)).toEqual({
+    branch: "feature/cart-export",
+    root: "",
+    done: 1,
+    active: 2,
+    ready: 1,
+    total: 4,
+    percent: 25,
+  });
 });
 
 test.skipIf(!Bun.which("herdr-app"))("Herdr renders populated Factory bar and all 3 panel tabs offline", () => {

@@ -118,16 +118,18 @@ export async function installTemplates(config: Config, remotes: string[] = []) {
   for (const [file, content] of files) {
     writeFileSync(join(dir, file), content, "utf8");
   }
-  for (const machine of remotes) {
-    for (const [file, content] of files) {
-      const proc = Bun.spawnSync(
-        ["hc", "file", "write", "--on", machine, ".config/herdr-core/templates/" + file],
-        { stdin: Buffer.from(content), stdout: "pipe", stderr: "pipe", timeout: 15_000 },
-      );
-      if (!proc.success) {
-        throw new Error("Could not install template " + file + " on " + machine + ".");
-      }
-    }
-  }
+  await Promise.all(
+    remotes.flatMap((machine) =>
+      [...files.entries()].map(async ([file, content]) => {
+        const proc = Bun.spawn(
+          ["hc", "file", "write", "--on", machine, ".config/herdr-core/templates/" + file],
+          { stdin: Buffer.from(content), stdout: "pipe", stderr: "pipe", timeout: 15_000 },
+        );
+        if ((await proc.exited) !== 0) {
+          throw new Error("Could not install template " + file + " on " + machine + ".");
+        }
+      }),
+    ),
+  );
   return [...files.keys()].sort();
 }

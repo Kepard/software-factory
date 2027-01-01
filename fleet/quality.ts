@@ -295,7 +295,7 @@ export async function merge(p: Project, id: string) {
 
   if (id === "feature") {
     const list = await workers(p);
-    for (const t of list.filter((t) => t.labels.task === "feature")) await stopTerminal(t.address);
+    await Promise.all(list.filter((t) => t.labels.task === "feature").map((t) => stopTerminal(t.address)));
   }
   return "Merged " + id + " into " + target + ".";
 }

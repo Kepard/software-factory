@@ -4,6 +4,9 @@ import { existsSync, readFileSync, readdirSync, statfsSync, lstatSync } from "no
 import { adapters, descendants, output, processTable, type Row, type Agent } from "./adapters";
 import { localStamp } from "../mods/factory-panel/countdown.js";
 import { listen, live, projects } from "./live";
+import { resumeReview } from "../../fleet/quality";
+import { down } from "../../fleet/scheduler";
+import { project as fleetProject } from "../../fleet/state";
 import { github } from "../../fleet/tracker";
 import { backlog, parseIssues, type Issue } from "../../fleet/tasks";
 
@@ -44,15 +47,22 @@ async function resources(cwd: string) {
 }
 
 export function sessionRows(agents: Agent[], table: string) {
+  const stats = new Map<number, [number, number]>();
+  for (const line of table.trim().split("\n")) {
+    const [pid, , rss, load] = line.trim().split(/\s+/).map(Number);
+    if (pid) stats.set(pid, [rss || 0, load || 0]);
+  }
   return agents.map((a) => {
-    const tree = a.pid && descendants(table, a.pid);
+    const tree = a.pid ? descendants(table, a.pid) : undefined;
     let kb = 0;
     let cpu = 0;
-    for (const line of table.trim().split("\n")) {
-      const [pid, , rss, load] = line.trim().split(/\s+/).map(Number);
-      if (tree && tree.has(pid!)) {
-        kb += rss!;
-        cpu += load!;
+    if (tree) {
+      for (const pid of tree) {
+        const entry = stats.get(pid);
+        if (entry) {
+          kb += entry[0];
+          cpu += entry[1];
+        }
       }
     }
     const adapter = adapters.find((x) => x.match.test(a.app));
@@ -210,6 +220,27 @@ async function main() {
   }
   if (action === "live") return live(JSON.parse(value!).roots);
   if (action === "collect") return collect(JSON.parse(value!));
+  if (action === "collect-batch") {
+    const req = JSON.parse(value!) as { cwd: string; agents: Agent[]; roots: string[]; sections: string[] };
+    const entries = await Promise.all(
+      req.sections.map(async (section) => {
+        try {
+          return [section, { data: await collect({ ...req, section }) }] as const;
+        } catch {
+          return [section, { error: true }] as const;
+        }
+      }),
+    );
+    return Object.fromEntries(entries);
+  }
+  if (action === "down") {
+    const { root } = JSON.parse(value!);
+    return { stopped: await down(fleetProject(root)) };
+  }
+  if (action === "resume") {
+    const { root, id } = JSON.parse(value!);
+    return { message: await resumeReview(fleetProject(root), id, "Resumed from Factory panel") };
+  }
   throw Error("Unknown request");
 }
 if (import.meta.main) {

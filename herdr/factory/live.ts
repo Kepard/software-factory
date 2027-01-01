@@ -97,16 +97,6 @@ export function present(s: State, agents: Worker[], now = Date.now(), staleIds =
     .sort((a, b) => Number(a.status === "Finished") - Number(b.status === "Finished") || a.start - b.start);
 
   const attention: { label: string; detail: string; address?: string; tone: "blocked" | "error" }[] = [];
-  for (const j of jobs) {
-    if (j.status === "Review parked" || j.status === "Checks failed" || j.status === "Changes requested") {
-      attention.push({
-        label: j.id + " · " + j.status,
-        detail: j.summary || j.issue,
-        address: j.address,
-        tone: j.status === "Review parked" ? "blocked" : "error",
-      });
-    }
-  }
   for (const a of agents) {
     if (a.state !== "live") continue;
     if (isBlocked(a) || a.status?.state === "error") {

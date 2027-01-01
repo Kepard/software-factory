@@ -16,6 +16,17 @@ export function duration(ms) {
     : Math.floor(hours / 24) + "d " + (hours % 24) + "h";
 }
 
+export function relativeTime(at, now = Date.now()) {
+  if (!Number.isFinite(at)) return "";
+  const diff = Math.max(0, now - at);
+  if (diff < 60_000) return "just now";
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return mins + "m ago";
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return hrs + "h ago";
+  return Math.floor(hrs / 24) + "d ago";
+}
+
 export function taskMeta(job, now = Date.now()) {
   const parts = [];
   if (job.machine) parts.push(job.machine);
@@ -26,15 +37,50 @@ export function taskMeta(job, now = Date.now()) {
   return parts.join(" · ");
 }
 
+export function buildProgress(projects, readyCount = 0) {
+  const tasks = (projects || []).flatMap((p) => (p.jobs || []).filter((j) => j.id !== "feature"));
+  const done = tasks.filter((j) => j.status === "Finished" || j.status === "Merged").length;
+  const active = tasks.filter((j) => j.status !== "Finished" && j.status !== "Merged").length;
+  const total = done + active + readyCount;
+  const primary = (projects || []).find((p) => p.branch || p.jobs?.length);
+  if (!primary && !total) return null;
+  const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+  return {
+    branch: primary?.branch || primary?.repo || "Active build",
+    root: primary?.root || "",
+    done,
+    active,
+    ready: readyCount,
+    total,
+    percent,
+  };
+}
+
 export function demo(now = Date.now()) {
   return [
     {
       fleet: "demo",
       repo: "demo/shop",
-      branch: "feature/cart",
+      branch: "feature/cart-export",
       spec: "001-cart",
       root: "",
       jobs: [
+        {
+          id: "T001",
+          issue: "demo/shop#11",
+          title: "Add cart model fixtures",
+          status: "Finished",
+          start: now - 1800000,
+          end: now - 900000,
+          retries: 0,
+          machine: "kepard-agents",
+          agent: "codex",
+          checks: [
+            { name: "types", passed: true },
+            { name: "unit", passed: true },
+          ],
+          summary: "",
+        },
         {
           id: "T002",
           issue: "demo/shop#12",
@@ -52,23 +98,26 @@ export function demo(now = Date.now()) {
           id: "T003",
           issue: "demo/shop#13",
           title: "Validate coupon codes",
-          status: "Checks failed",
+          status: "Review parked",
           start: now - 1200000,
-          retries: 1,
+          retries: 2,
           machine: "kepard-pc",
           agent: "antigravity",
           address: "t3",
-          summary: "unit tests failed",
+          summary: "Checks failed twice (unit)",
           checks: [
             { name: "types", passed: true },
             { name: "unit", passed: false },
           ],
         },
       ],
-      attention: [
-        { label: "T003 · Checks failed", detail: "unit tests failed", address: "t3", tone: "error" },
+      attention: [],
+      events: [
+        { text: "T003 parked: Checks failed twice (unit)", at: now - 120000 },
+        { text: "Started review for T002 (a4c81e2)", at: now - 300000 },
+        { text: "Collected T002 from kepard-agents", at: now - 360000 },
+        { text: "Merged T001 into feature/cart-export", at: now - 900000 },
       ],
-      events: [{ text: "Started T002 on kepard-agents", at: now }],
     },
   ];
 }

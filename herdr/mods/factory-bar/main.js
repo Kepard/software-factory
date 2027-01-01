@@ -35,25 +35,30 @@ export default class FactoryBar extends View {
     if (checking()) return;
     const heard = new Map();
     const opening = new Set();
-    cx.timer.every(1200, (cx) => {
-      const hosts = machines();
-      const list = spaces();
-      for (const t of terminals()) {
-        const args = remoteTab(t, hosts, list);
-        if (args && !opening.has(t.address)) {
-          opening.add(t.address);
-          cx.spawn(async () => {
-            try {
-              await hc(args);
-            } catch {
-              // Retry on next snapshot after reconnect.
-            } finally {
-              opening.delete(t.address);
-            }
-          });
+    cx.timer.every(2500, (cx) => {
+      const fleetTerms = terminals().filter((t) => t.state === "live" && t.labels?.fleet);
+      if (!fleetTerms.length) return;
+      let hosts, list;
+      for (const t of fleetTerms) {
+        if (t.address.includes("/") && !t.labels["herdr.space"] && !t.labels["factory.shown"]) {
+          hosts ??= machines();
+          list ??= spaces();
+          const args = remoteTab(t, hosts, list);
+          if (args && !opening.has(t.address)) {
+            opening.add(t.address);
+            cx.spawn(async () => {
+              try {
+                await hc(args);
+              } catch {
+                // Retry on next snapshot after reconnect.
+              } finally {
+                opening.delete(t.address);
+              }
+            });
+          }
         }
         const id = t.labels?.["factory.attention"];
-        if (!id || t.state !== "live" || t.labels?.role !== "lead" || !t.labels.fleet) continue;
+        if (!id || t.labels?.role !== "lead") continue;
         const key = t.address + "/" + t.labels.fleet;
         if (heard.get(key) === id) continue;
         heard.set(key, id);
@@ -106,17 +111,20 @@ export default class FactoryBar extends View {
           if (result.code !== 0) throw Error("Fleet offline");
           const data = JSON.parse(result.stdout);
           if (!data) continue;
+          const prevIncidents = this.feed.incidents;
+          const wasOffline = this.offline;
           versions = data.versions;
           this.feed = data;
           this.offline = false;
           if (dock() && !dock().hidden) run("factory-panel.changed");
-          cx.notify();
+          if (prevIncidents !== data.incidents || wasOffline) cx.notify();
         }
       } catch {
         if (generation !== this.generation) return;
+        const wasOffline = this.offline;
         this.offline = true;
         if (dock() && !dock().hidden) run("factory-panel.offline");
-        cx.notify();
+        if (!wasOffline) cx.notify();
       }
     });
   }
@@ -165,32 +173,43 @@ export default class FactoryBar extends View {
         el.child(
           h_flex()
             .id("factory-alerts")
-            .h(22)
+            .h(20)
             .px(7)
             .gap(5)
-            .rounded(6)
+            .rounded(5)
             .items_center()
+            .text_size(11)
+            .font_medium()
             .text_color(color)
-            .bg(color + "1c")
-            .hover((row) => row.bg(color + "30"))
+            .bg(color + "26")
+            .hover((row) => row.bg(color + "38"))
             .cursor_pointer()
             .on_click(() => {
               run("layout.show", { id: "factory-dock" });
               run("factory-panel.build");
             })
-            .child(svg("mods/workspace-chrome/monitor.svg").size(13))
+            .child(div().size(6).rounded(3).bg(color))
             .child(this.offline ? "Fleet offline" : count + (count === 1 ? " alert" : " alerts")),
         ),
       )
       .when(waiting.length > 0, (el) =>
         el.child(div().flex_1()).child(
-          div()
+          h_flex()
             .id("factory-waiting")
+            .h(20)
+            .px(7)
+            .gap(5)
+            .rounded(5)
+            .items_center()
+            .text_size(11)
+            .font_medium()
             .text_color(t.blocked)
+            .bg(t.blocked + "26")
+            .hover((s) => s.bg(t.blocked + "38"))
             .cursor_pointer()
-            .px(8)
             .on_click(() => run("terminal.peek", { terminal: waiting[0].address }))
-            .child(waiting.length === 1 ? "1 needs attention" : waiting.length + " need attention"),
+            .child(div().size(6).rounded(3).bg(t.blocked))
+            .child(waiting.length === 1 ? "1 needs you" : waiting.length + " need you"),
         ),
       );
   }

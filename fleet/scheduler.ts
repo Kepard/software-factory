@@ -145,7 +145,7 @@ export async function complete(p: Project, id: string) {
 
   const result = await finish(api, p.root, job.issue, job.id);
   const list = await workers(p);
-  for (const t of list.filter((t) => t.labels.task === job.id)) await stopTerminal(t.address);
+  await Promise.all(list.filter((t) => t.labels.task === job.id).map((t) => stopTerminal(t.address)));
 
   let kept = false;
   if (existsSync(job.cwd)) {
@@ -194,7 +194,7 @@ export async function up(p: Project, path: string) {
 export async function down(p: Project) {
   const list = await workers(p);
   const live = list.filter((t) => t.state === "live");
-  for (const t of live) await stopTerminal(t.address);
+  await Promise.all(live.map((t) => stopTerminal(t.address)));
   await new Store(p.fleet).update((s) => {
     if (live.length) event(s, "Stopped " + live.map((t) => t.address).join(", "));
   });
