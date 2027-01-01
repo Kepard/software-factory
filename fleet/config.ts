@@ -3,8 +3,12 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 export const root = resolve(import.meta.dir, "..");
-export const roles = ["lead", "builder", "reviewer", "critic"] as const;
+export const roles = ["coordinator", "lead", "builder", "reviewer", "critic", "researcher"] as const;
 export type Role = (typeof roles)[number];
+
+export function isReadOnlyRole(role: Role) {
+  return role === "reviewer" || role === "critic" || role === "researcher";
+}
 
 export type Agent = { start: string; readOnly?: string; executable?: string };
 export type Config = {
@@ -37,7 +41,7 @@ export function parseConfig(value: unknown): Config {
     if (!hasText(name) || !hasText(agent?.start)) {
       throw new Error("Specify an agent with a start command for " + role + ".");
     }
-    if ((role === "reviewer" || role === "critic") && !hasText(agent.readOnly)) {
+    if (isReadOnlyRole(role) && !hasText(agent.readOnly)) {
       throw new Error("Specify a readOnly command for " + role + ".");
     }
   }
@@ -52,7 +56,7 @@ export function adapter(config: Config, role: Role, override?: string) {
   const agent = override ?? config.roles[role];
   if (!Object.hasOwn(config.agents, agent)) throw new Error("Unknown agent: " + agent);
   const a = config.agents[agent]!;
-  const command = role === "critic" || role === "reviewer" ? a.readOnly : a.start;
+  const command = isReadOnlyRole(role) ? a.readOnly : a.start;
   if (!hasText(command)) throw new Error("Agent " + agent + " has no read-only command for " + role + ".");
   return { agent, command, executable: a.executable ?? agent };
 }
@@ -91,7 +95,7 @@ export async function buildTemplates(config: Config) {
   const files = new Map<string, string>();
   for (const role of roles) {
     const body = await instructions(role);
-    const readOnly = role === "reviewer" || role === "critic";
+    const readOnly = isReadOnlyRole(role);
     const defaultAgent = config.roles[role];
     const variants = Object.keys(config.agents).filter((agent) => {
       const a = config.agents[agent]!;

@@ -133,7 +133,14 @@ try {
   writeFileSync(
     join(app, "fleet.config.json"),
     JSON.stringify({
-      roles: { lead: "fake", builder: "fake", reviewer: "fake", critic: "fake" },
+      roles: {
+        coordinator: "fake",
+        lead: "fake",
+        builder: "fake",
+        reviewer: "fake",
+        critic: "fake",
+        researcher: "fake",
+      },
       agents: {
         fake: { executable: "python3", start: line, readOnly: line },
         builderonly: { executable: "python3", start: line },

@@ -20,6 +20,24 @@ The original starter is archived in [starter/](starter/README.md).
 
 Everything else—agent-to-agent messaging (`hc send`), event-driven waiting (`hc wait --children`), blocked/exit notifications, and live agent views—uses `herdr-core` and Herdr natively.
 
+### Using the factory on other repositories
+
+This repository stays in one checkout (for example `~/dev/software-factory`) and drives any number of other projects without copying factory code into them. Each target repository keeps its own GitHub Issues, feature branches, and `fleet.quality.json` on `main`.
+
+For single-repo work, open that repository in Herdr and run `bun ~/dev/software-factory/fleet/cli.ts up specs/<name>` to start its **Lead** (the per-project orchestrator). For work spanning multiple repositories, start the **Coordinator** from your workspace root (`hc run --bg --name coordinator fleet-coordinator "<goal>"`): it talks to you for priorities, starts each project's Lead inside its own repo, tracks cross-repo dependencies, and waits on them through `hc`.
+
+```mermaid
+flowchart TD
+    You["Owner (goals & approvals)"] --> Coord["Coordinator (fleet-coordinator)"]
+    Coord --> LeadA["Project A · Lead (fleet-lead)"]
+    Coord --> LeadB["Project B · Lead (fleet-lead)"]
+    LeadA --> ResA["Researcher (read-only)"]
+    LeadA --> BuildA["Builders (local or kepard-agents)"]
+    LeadA --> RevA["Reviewer (read-only)"]
+    BuildA --> ChecksA["fleet.quality.json checks -> local merge"]
+    RevA --> ChecksA
+```
+
 ## Setup
 
 Install Git, [Bun](https://bun.sh) 1.3+, [herdr-core](https://github.com/herdrdev/herdr-core), the [GitHub CLI](https://cli.github.com), and your coding agents (`codex`, `agy`).

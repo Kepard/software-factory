@@ -1,10 +1,12 @@
 {
   "machines": ["kepard-agents", "kepard-pc"],
   "roles": {
+    "coordinator": "codex-high",
     "lead": "codex-high",
     "builder": "codex",
     "reviewer": "codex",
-    "critic": "codex"
+    "critic": "codex",
+    "researcher": "codex"
   },
   "agents": {
     "codex": {

@@ -5,7 +5,14 @@ import { localMachine, pickMachine } from "./sync";
 const local = localMachine();
 const config: Config = {
   machines: ["kepard-agents", local],
-  roles: { lead: "codex", builder: "codex", reviewer: "codex", critic: "codex" },
+  roles: {
+    coordinator: "codex",
+    lead: "codex",
+    builder: "codex",
+    reviewer: "codex",
+    critic: "codex",
+    researcher: "codex",
+  },
   agents: { codex: { start: "codex", readOnly: "codex" } },
 };
 
